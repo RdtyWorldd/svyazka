@@ -1,0 +1,66 @@
+from app import models as m
+
+
+def test_login_wrong_password(client, users):
+    r = client.post("/auth/login", json={"login": "ann", "password": "bad"})
+    assert r.status_code == 400
+
+
+def test_requires_auth(client):
+    assert client.get("/me").status_code == 401
+
+
+def test_only_admin_creates_users(client, users):
+    body = {"login": "new", "password": "x", "role": "executor", "first_name": "N", "last_name": "N"}
+    assert client.post("/admin/users", json=body, headers=users.h("ann")).status_code == 403
+    assert client.post("/admin/users", json=body, headers=users.h("admin")).status_code == 201
+    assert client.post("/admin/users", json=body, headers=users.h("admin")).status_code == 409
+
+
+def test_blocked_user_loses_access(client, users):
+    assert client.post(f"/admin/users/{users.ids['ann']}/block", headers=users.h("admin")).status_code == 200
+    assert client.get("/me", headers=users.h("ann")).status_code == 403
+    assert client.post("/auth/login", json={"login": "ann", "password": "pw"}).status_code == 400
+    client.post(f"/admin/users/{users.ids['ann']}/unblock", headers=users.h("admin"))
+    assert client.get("/me", headers=users.h("ann")).status_code == 200
+
+
+def test_chat_pair_is_unordered_and_unique(client, users):
+    a = client.post("/chats", json={"user_id": users.ids["bob"]}, headers=users.h("ann")).json()["id"]
+    b = client.post("/chats", json={"user_id": users.ids["ann"]}, headers=users.h("bob")).json()["id"]
+    assert a == b
+    assert client.post("/chats", json={"user_id": users.ids["ann"]}, headers=users.h("ann")).status_code == 400
+
+
+def test_chat_messages_and_attachments(client, users):
+    chat = client.post("/chats", json={"user_id": users.ids["bob"]}, headers=users.h("ann")).json()["id"]
+    r = client.post(f"/chats/{chat}/messages", data={"text": "привет"},
+                    files=[("files", ("a.png", b"123", "image/png"))], headers=users.h("ann"))
+    assert r.status_code == 201
+    assert r.json()["attachments"][0]["type"] == "photo"
+    hist = client.get(f"/chats/{chat}/messages", headers=users.h("bob")).json()
+    assert hist[0]["text"] == "привет"
+    assert len(client.get(f"/chats/{chat}/attachments", headers=users.h("bob")).json()) == 1
+    # посторонний не видит чат
+    assert client.get(f"/chats/{chat}/messages", headers=users.h("eve")).status_code == 404
+    assert client.post(f"/chats/{chat}/messages", data={"text": "x"}, headers=users.h("eve")).status_code == 404
+
+
+def test_cannot_write_to_blocked_peer_but_history_stays(client, users):
+    chat = client.post("/chats", json={"user_id": users.ids["bob"]}, headers=users.h("ann")).json()["id"]
+    client.post(f"/chats/{chat}/messages", data={"text": "hi"}, headers=users.h("ann"))
+    client.post(f"/admin/users/{users.ids['bob']}/block", headers=users.h("admin"))
+    assert client.post(f"/chats/{chat}/messages", data={"text": "x"}, headers=users.h("ann")).status_code == 403
+    assert len(client.get(f"/chats/{chat}/messages", headers=users.h("ann")).json()) == 1
+
+
+def test_empty_message_rejected(client, users):
+    chat = client.post("/chats", json={"user_id": users.ids["bob"]}, headers=users.h("ann")).json()["id"]
+    assert client.post(f"/chats/{chat}/messages", data={"text": " "}, headers=users.h("ann")).status_code == 400
+
+
+def test_realtime_tokens(client, users):
+    assert "token" in client.get("/realtime/token", headers=users.h("ann")).json()
+    chat = client.post("/chats", json={"user_id": users.ids["bob"]}, headers=users.h("ann")).json()["id"]
+    assert client.get(f"/chats/{chat}/token", headers=users.h("ann")).json()["channel"] == f"chat:{chat}"
+    assert client.get(f"/chats/{chat}/token", headers=users.h("eve")).status_code == 404

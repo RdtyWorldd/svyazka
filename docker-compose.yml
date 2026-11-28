@@ -1,0 +1,48 @@
+# Запуск: cp .env.example .env && docker compose up --build
+services:
+  db:
+    image: postgres:16
+    environment:
+      POSTGRES_USER: svyazka
+      POSTGRES_PASSWORD: svyazka
+      POSTGRES_DB: svyazka
+    volumes: [pgdata:/var/lib/postgresql/data]
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U svyazka"]
+      interval: 3s
+      retries: 20
+
+  minio:
+    image: minio/minio
+    command: server /data --console-address ":9001"
+    environment:
+      MINIO_ROOT_USER: minioadmin
+      MINIO_ROOT_PASSWORD: minioadmin
+    ports: ["9000:9000", "9001:9001"]
+    volumes: [miniodata:/data]
+
+  centrifugo:
+    image: centrifugo/centrifugo:v5
+    command: centrifugo --config /centrifugo/config.json
+    environment:
+      CENTRIFUGO_TOKEN_HMAC_SECRET_KEY: ${CENTRIFUGO_SECRET}
+      CENTRIFUGO_API_KEY: ${CENTRIFUGO_API_KEY}
+    volumes: ["./centrifugo:/centrifugo:ro"]
+    ports: ["8001:8000"]      # WebSocket клиентов: ws://localhost:8001/connection/websocket
+
+  backend:
+    build: ./backend
+    env_file: .env
+    environment:
+      DATABASE_URL: postgresql+psycopg://svyazka:svyazka@db:5432/svyazka
+      MINIO_ENDPOINT: minio:9000
+      CENTRIFUGO_URL: http://centrifugo:8000
+    depends_on:
+      db: {condition: service_healthy}
+      minio: {condition: service_started}
+      centrifugo: {condition: service_started}
+    ports: ["8000:8000"]
+
+volumes:
+  pgdata:
+  miniodata:
