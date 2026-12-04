@@ -1,0 +1,8 @@
+{
+  "allowed_origins": ["*"],
+  "namespaces": [
+    {"name": "chat"},
+    {"name": "discussion"},
+    {"name": "task"}
+  ]
+}
