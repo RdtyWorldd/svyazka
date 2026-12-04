@@ -57,6 +57,24 @@ def project_out(db: Session, p: m.Project, full: bool = True) -> dict:
     return out
 
 
+def project_person_out(user: m.User) -> dict:
+    return {"id": user.id, "name": f"{user.last_name} {user.first_name}", "status": user.status}
+
+
+def project_members_out(db: Session, p: m.Project) -> dict:
+    manager = db.get(m.User, p.manager_id) if p.manager_id is not None else None
+    members = db.scalars(
+        select(m.User)
+        .join(m.ProjectMember, m.ProjectMember.user_id == m.User.id)
+        .where(m.ProjectMember.project_id == p.id)
+        .order_by(m.User.last_name, m.User.first_name, m.User.id)
+    )
+    return {
+        "manager": project_person_out(manager) if manager else None,
+        "members": [project_person_out(user) for user in members if user.id != p.manager_id],
+    }
+
+
 def create_project(db: Session, manager: m.User, name: str, user_ids: list[int]) -> m.Project:
     p = m.Project(name=name, manager_id=manager.id)
     db.add(p)
@@ -176,9 +194,17 @@ def send_discussion_message(db: Session, storage, user: m.User, d: m.Discussion,
 
 
 def discussion_messages_out(db: Session, storage, msgs: list[m.DiscussionMessage]) -> list[dict]:
+    if not msgs:
+        return []
     att = attachments_by(db, storage, m.DiscussionMessageAttachment,
                          m.DiscussionMessageAttachment.discussion_message_id, [x.id for x in msgs])
-    return [{"id": x.id, "discussion_id": x.discussion_id, "sender_id": x.sender_id, "text": x.text,
+    sender_ids = {msg.sender_id for msg in msgs}
+    authors = {
+        user.id: f"{user.last_name} {user.first_name}"
+        for user in db.scalars(select(m.User).where(m.User.id.in_(sender_ids)))
+    }
+    return [{"id": x.id, "discussion_id": x.discussion_id, "sender_id": x.sender_id,
+             "sender_name": authors[x.sender_id], "text": x.text,
              "created_at": x.created_at.isoformat(), "attachments": att[x.id]} for x in msgs]
 
 

@@ -46,6 +46,23 @@ def test_chat_messages_and_attachments(client, users):
     assert client.post(f"/chats/{chat}/messages", data={"text": "x"}, headers=users.h("eve")).status_code == 404
 
 
+def test_chat_list_has_latest_message_and_orders_empty_chats_last(client, users):
+    ann = users.h("ann")
+    chats = [client.post("/chats", json={"user_id": users.ids[peer]}, headers=ann).json()["id"]
+             for peer in ("boss", "bob", "eve")]
+    first, second, empty = chats
+    for chat_id, text in [(first, "первое"), (second, "в другом чате"), (first, "последнее")]:
+        assert client.post(f"/chats/{chat_id}/messages", data={"text": text}, headers=ann).status_code == 201
+
+    items = client.get("/chats", headers=ann).json()
+    assert [item["id"] for item in items] == [first, second, empty]
+    assert items[0]["last_message"]["text"] == "последнее"
+    assert items[0]["last_message"]["sender_id"] == users.ids["ann"]
+    assert items[0]["last_message"]["created_at"]
+    assert items[2]["last_message"] is None
+    assert [item["id"] for item in client.get("/chats", headers=users.h("bob")).json()] == [second]
+
+
 def test_cannot_write_to_blocked_peer_but_history_stays(client, users):
     chat = client.post("/chats", json={"user_id": users.ids["bob"]}, headers=users.h("ann")).json()["id"]
     client.post(f"/chats/{chat}/messages", data={"text": "hi"}, headers=users.h("ann"))

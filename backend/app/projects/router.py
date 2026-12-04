@@ -46,6 +46,13 @@ def get_project(project_id: int, db: Session = Depends(get_db), me: m.User = Dep
     return service.project_out(db, a.project, full=a.participant)   # админу — только организационные данные
 
 
+@router.get("/projects/{project_id}/members")
+def list_members(project_id: int, db: Session = Depends(get_db), me: m.User = Depends(current_user)):
+    a = service.get_access(db, me, project_id)
+    service.require_participant(a)
+    return service.project_members_out(db, a.project)
+
+
 @router.post("/projects/{project_id}/members", status_code=201)
 def add_member(project_id: int, body: UserRef, db: Session = Depends(get_db), me: m.User = Depends(current_user)):
     a = service.get_access(db, me, project_id)

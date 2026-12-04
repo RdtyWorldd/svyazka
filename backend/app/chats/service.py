@@ -1,4 +1,4 @@
-from sqlalchemy import or_, select
+from sqlalchemy import case, or_, select
 from sqlalchemy.orm import Session
 
 from app import models as m
@@ -28,13 +28,33 @@ def get_chat_for(db: Session, me: m.User, chat_id: int) -> m.Chat:
 
 
 def list_chats(db: Session, me: m.User) -> list[dict]:
-    chats = db.scalars(select(m.Chat).where(or_(m.Chat.user_1_id == me.id, m.Chat.user_2_id == me.id)))
-    out = []
-    for c in chats:
-        peer_id = c.user_2_id if c.user_1_id == me.id else c.user_1_id
-        peer = db.get(m.User, peer_id)
-        out.append({"id": c.id, "peer": {"id": peer.id, "name": f"{peer.last_name} {peer.first_name}", "status": peer.status}})
-    return out
+    peer_id = case((m.Chat.user_1_id == me.id, m.Chat.user_2_id), else_=m.Chat.user_1_id)
+    last_message_id = (
+        select(m.Message.id)
+        .where(m.Message.chat_id == m.Chat.id)
+        .order_by(m.Message.id.desc())
+        .limit(1)
+        .correlate(m.Chat)
+        .scalar_subquery()
+    )
+    query = (
+        select(m.Chat.id, m.User, m.Message)
+        .join(m.User, m.User.id == peer_id)
+        .outerjoin(m.Message, m.Message.id == last_message_id)
+        .where(or_(m.Chat.user_1_id == me.id, m.Chat.user_2_id == me.id))
+        .order_by(m.Message.created_at.desc().nulls_last(), m.Message.id.desc().nulls_last(), m.Chat.id.desc())
+    )
+    return [
+        {
+            "id": chat_id,
+            "peer": {"id": peer.id, "name": f"{peer.last_name} {peer.first_name}", "status": peer.status},
+            "last_message": {
+                "id": msg.id, "sender_id": msg.sender_id, "text": msg.text,
+                "created_at": msg.created_at.isoformat(), "has_attachments": msg.has_attachments,
+            } if msg else None,
+        }
+        for chat_id, peer, msg in db.execute(query)
+    ]
 
 
 def send_message(db: Session, storage, me: m.User, chat: m.Chat, text: str, files) -> dict:

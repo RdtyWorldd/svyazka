@@ -30,6 +30,29 @@ def test_members_only_by_manager(client, users, project):
     assert client.post(f"/projects/{project}/members", json={"user_id": eve}, headers=users.h("boss")).status_code == 201
 
 
+def test_project_roster_for_manager_and_members(client, users, project):
+    url = f"/projects/{project}/members"
+    manager = users.h("boss")
+    participant = users.h("ann")
+    assert client.get(url, headers=users.h("eve")).status_code == 404
+    assert client.get(url, headers=users.h("admin")).status_code == 403
+    response = client.get(url, headers=manager)
+    assert response.status_code == 200
+    roster = response.json()
+    assert roster["manager"] == {"id": users.ids["boss"], "name": "Test Boss", "status": "active"}
+    assert [member["id"] for member in roster["members"]] == [users.ids["ann"], users.ids["bob"]]
+    assert client.get(url, headers=participant).json() == roster
+
+    assert client.post(url, json={"user_id": users.ids["eve"]}, headers=manager).status_code == 201
+    assert client.post(f"/admin/users/{users.ids['bob']}/block", headers=users.h("admin")).status_code == 200
+    roster = client.get(url, headers=users.h("eve")).json()
+    assert roster["members"] == [
+        {"id": users.ids["ann"], "name": "Test Ann", "status": "active"},
+        {"id": users.ids["bob"], "name": "Test Bob", "status": "blocked"},
+        {"id": users.ids["eve"], "name": "Test Eve", "status": "active"},
+    ]
+
+
 def test_discussions(client, users, project):
     url = f"/projects/{project}/discussions"
     assert client.post(url, json={"name": "Общее"}, headers=users.h("ann")).status_code == 403
@@ -37,7 +60,8 @@ def test_discussions(client, users, project):
     assert client.post(url, json={"name": "Общее"}, headers=users.h("boss")).status_code == 409
     r = client.post(f"/discussions/{d}/messages", data={"text": "hi"}, headers=users.h("ann"))
     assert r.status_code == 201
-    assert len(client.get(f"/discussions/{d}/messages", headers=users.h("bob")).json()) == 1
+    messages = client.get(f"/discussions/{d}/messages", headers=users.h("bob")).json()
+    assert [message["sender_name"] for message in messages] == ["Test Ann"]
     assert client.get(f"/discussions/{d}/messages", headers=users.h("eve")).status_code == 404
     client.post(f"/discussions/{d}/archive", headers=users.h("boss"))
     assert client.post(f"/discussions/{d}/messages", data={"text": "x"}, headers=users.h("ann")).status_code == 409
@@ -52,12 +76,16 @@ def test_archived_project_is_read_only(client, users, project):
     assert client.post(f"/projects/{project}/tasks", json={"name": "n", "assignee_ids": [users.ids["ann"]]},
                        headers=users.h("boss")).status_code == 409
     assert client.get(f"/tasks/{t}", headers=users.h("ann")).status_code == 200   # чтение работает
+    assert client.get(f"/projects/{project}/members", headers=users.h("ann")).status_code == 200
+    assert client.post(f"/projects/{project}/members", json={"user_id": users.ids["eve"]},
+                       headers=users.h("boss")).status_code == 409
 
 
 def test_block_manager_moves_project_to_system_manager(client, users, project):
     client.post(f"/admin/users/{users.ids['boss']}/block", headers=users.h("admin"))
     p = client.get(f"/projects/{project}", headers=users.h("ann")).json()
     assert p["manager_id"] is None and p["system_manager"] is True
+    assert client.get(f"/projects/{project}/members", headers=users.h("ann")).json()["manager"] is None
     # участники работают, но создавать задачи некому
     d = client.post(f"/projects/{project}/discussions", json={"name": "x"}, headers=users.h("ann"))
     assert d.status_code == 403
