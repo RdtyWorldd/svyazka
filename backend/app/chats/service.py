@@ -1,8 +1,8 @@
-from sqlalchemy import or_, select
+from sqlalchemy import case, or_, select
 from sqlalchemy.orm import Session
 
 from app import models as m
-from app.attachments import add_attachments, attachments_by
+from app.attachments import add_attachments, attachment_out, attachments_by
 from app.errors import BadRequest, Forbidden, NotFound
 
 
@@ -28,13 +28,33 @@ def get_chat_for(db: Session, me: m.User, chat_id: int) -> m.Chat:
 
 
 def list_chats(db: Session, me: m.User) -> list[dict]:
-    chats = db.scalars(select(m.Chat).where(or_(m.Chat.user_1_id == me.id, m.Chat.user_2_id == me.id)))
-    out = []
-    for c in chats:
-        peer_id = c.user_2_id if c.user_1_id == me.id else c.user_1_id
-        peer = db.get(m.User, peer_id)
-        out.append({"id": c.id, "peer": {"id": peer.id, "name": f"{peer.last_name} {peer.first_name}", "status": peer.status}})
-    return out
+    peer_id = case((m.Chat.user_1_id == me.id, m.Chat.user_2_id), else_=m.Chat.user_1_id)
+    last_message_id = (
+        select(m.Message.id)
+        .where(m.Message.chat_id == m.Chat.id)
+        .order_by(m.Message.id.desc())
+        .limit(1)
+        .correlate(m.Chat)
+        .scalar_subquery()
+    )
+    query = (
+        select(m.Chat.id, m.User, m.Message)
+        .join(m.User, m.User.id == peer_id)
+        .outerjoin(m.Message, m.Message.id == last_message_id)
+        .where(or_(m.Chat.user_1_id == me.id, m.Chat.user_2_id == me.id))
+        .order_by(m.Message.created_at.desc().nulls_last(), m.Message.id.desc().nulls_last(), m.Chat.id.desc())
+    )
+    return [
+        {
+            "id": chat_id,
+            "peer": {"id": peer.id, "name": f"{peer.last_name} {peer.first_name}", "status": peer.status},
+            "last_message": {
+                "id": msg.id, "sender_id": msg.sender_id, "text": msg.text,
+                "created_at": msg.created_at.isoformat(), "has_attachments": msg.has_attachments,
+            } if msg else None,
+        }
+        for chat_id, peer, msg in db.execute(query)
+    ]
 
 
 def send_message(db: Session, storage, me: m.User, chat: m.Chat, text: str, files) -> dict:
@@ -48,11 +68,12 @@ def send_message(db: Session, storage, me: m.User, chat: m.Chat, text: str, file
     db.flush()
     add_attachments(db, storage, m.MessageAttachment, {"message_id": msg.id, "chat_id": chat.id}, f"chats/{chat.id}", files)
     db.commit()
-    return message_out(db, storage, [msg])[0]
+    return message_out(db, storage, chat.id, [msg])[0]
 
 
-def message_out(db: Session, storage, msgs: list[m.Message]) -> list[dict]:
-    att = attachments_by(db, storage, m.MessageAttachment, m.MessageAttachment.message_id, [x.id for x in msgs])
+def message_out(db: Session, storage, chat_id: int, msgs: list[m.Message]) -> list[dict]:
+    att = attachments_by(db, storage, m.MessageAttachment, m.MessageAttachment.message_id,
+                         [x.id for x in msgs], content_path=f"/chats/{chat_id}/attachments")
     return [{"id": x.id, "chat_id": x.chat_id, "sender_id": x.sender_id, "text": x.text,
              "created_at": x.created_at.isoformat(), "attachments": att[x.id]} for x in msgs]
 
@@ -62,9 +83,18 @@ def history(db: Session, storage, chat_id: int, limit: int, before_id: int | Non
     if before_id:
         q = q.where(m.Message.id < before_id)
     msgs = list(db.scalars(q.order_by(m.Message.id.desc()).limit(limit)))[::-1]
-    return message_out(db, storage, msgs)
+    return message_out(db, storage, chat_id, msgs)
 
 
 def chat_attachments(db: Session, storage, chat_id: int) -> list[dict]:
     items = db.scalars(select(m.MessageAttachment).where(m.MessageAttachment.chat_id == chat_id).order_by(m.MessageAttachment.id.desc()))
-    return [{"id": a.id, "message_id": a.message_id, "type": a.type, "file_name": a.file_name, "url": storage.url(a.object_key)} for a in items]
+    return [{**attachment_out(storage, a, content_path=f"/chats/{chat_id}/attachments"), "message_id": a.message_id} for a in items]
+
+
+def get_chat_attachment(db: Session, chat_id: int, attachment_id: int) -> m.MessageAttachment:
+    attachment = db.scalar(select(m.MessageAttachment).where(
+        m.MessageAttachment.chat_id == chat_id, m.MessageAttachment.id == attachment_id,
+    ))
+    if attachment is None:
+        raise NotFound("Вложение не найдено")
+    return attachment

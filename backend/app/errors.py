@@ -19,3 +19,7 @@ class NotFound(AppError):
 
 class Conflict(AppError):
     status_code = 409
+
+
+class ServiceUnavailable(AppError):
+    status_code = 503

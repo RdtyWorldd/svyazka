@@ -4,8 +4,12 @@ import uuid
 from datetime import timedelta
 
 from minio import Minio
+from minio.error import S3Error
+from urllib3 import HTTPResponse
+from urllib3.exceptions import HTTPError
 
 from app.config import settings
+from app.errors import NotFound, ServiceUnavailable
 
 
 class MinioStorage:
@@ -26,21 +30,40 @@ class MinioStorage:
     def url(self, key: str) -> str:
         return self.client.presigned_get_object(self.bucket, key, expires=timedelta(hours=1))
 
+    def open(self, key: str) -> HTTPResponse:
+        try:
+            return self.client.get_object(self.bucket, key)
+        except S3Error as exc:
+            if exc.code in ("NoSuchKey", "NoSuchObject"):
+                raise NotFound("Файл вложения не найден") from exc
+            raise ServiceUnavailable("Не удалось получить вложение из хранилища") from exc
+        except HTTPError as exc:
+            raise ServiceUnavailable("Хранилище вложений недоступно") from exc
+
 
 class FakeStorage:
     def __init__(self):
-        self.files: dict[str, bytes] = {}
+        self.files: dict[str, tuple[bytes, str]] = {}
 
     def ensure_bucket(self):
         pass
 
     def put(self, folder, file_name, data, content_type) -> str:
         key = f"{folder}/{uuid.uuid4().hex}-{file_name}"
-        self.files[key] = data
+        self.files[key] = (data, content_type)
         return key
 
     def url(self, key: str) -> str:
         return f"http://fake-storage/{key}"
+
+    def open(self, key: str) -> HTTPResponse:
+        if key not in self.files:
+            raise NotFound("Файл вложения не найден")
+        data, content_type = self.files[key]
+        return HTTPResponse(
+            body=io.BytesIO(data), preload_content=False,
+            headers={"Content-Type": content_type, "Content-Length": str(len(data))},
+        )
 
 
 _storage = None

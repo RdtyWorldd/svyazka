@@ -2,7 +2,7 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from app import models as m
-from app.attachments import add_attachments, attachments_by
+from app.attachments import add_attachments, attachment_out, attachments_by
 from app.errors import BadRequest, Conflict, Forbidden, NotFound
 
 
@@ -55,6 +55,24 @@ def project_out(db: Session, p: m.Project, full: bool = True) -> dict:
     if full:
         out["member_ids"] = ids
     return out
+
+
+def project_person_out(user: m.User) -> dict:
+    return {"id": user.id, "name": f"{user.last_name} {user.first_name}", "status": user.status}
+
+
+def project_members_out(db: Session, p: m.Project) -> dict:
+    manager = db.get(m.User, p.manager_id) if p.manager_id is not None else None
+    members = db.scalars(
+        select(m.User)
+        .join(m.ProjectMember, m.ProjectMember.user_id == m.User.id)
+        .where(m.ProjectMember.project_id == p.id)
+        .order_by(m.User.last_name, m.User.first_name, m.User.id)
+    )
+    return {
+        "manager": project_person_out(manager) if manager else None,
+        "members": [project_person_out(user) for user in members if user.id != p.manager_id],
+    }
 
 
 def create_project(db: Session, manager: m.User, name: str, user_ids: list[int]) -> m.Project:
@@ -172,13 +190,22 @@ def send_discussion_message(db: Session, storage, user: m.User, d: m.Discussion,
     db.flush()
     add_attachments(db, storage, m.DiscussionMessageAttachment, {"discussion_message_id": msg.id}, f"discussions/{d.id}", files)
     db.commit()
-    return discussion_messages_out(db, storage, [msg])[0]
+    return discussion_messages_out(db, storage, d.id, [msg])[0]
 
 
-def discussion_messages_out(db: Session, storage, msgs: list[m.DiscussionMessage]) -> list[dict]:
+def discussion_messages_out(db: Session, storage, discussion_id: int, msgs: list[m.DiscussionMessage]) -> list[dict]:
+    if not msgs:
+        return []
     att = attachments_by(db, storage, m.DiscussionMessageAttachment,
-                         m.DiscussionMessageAttachment.discussion_message_id, [x.id for x in msgs])
-    return [{"id": x.id, "discussion_id": x.discussion_id, "sender_id": x.sender_id, "text": x.text,
+                         m.DiscussionMessageAttachment.discussion_message_id, [x.id for x in msgs],
+                         content_path=f"/discussions/{discussion_id}/attachments")
+    sender_ids = {msg.sender_id for msg in msgs}
+    authors = {
+        user.id: f"{user.last_name} {user.first_name}"
+        for user in db.scalars(select(m.User).where(m.User.id.in_(sender_ids)))
+    }
+    return [{"id": x.id, "discussion_id": x.discussion_id, "sender_id": x.sender_id,
+             "sender_name": authors[x.sender_id], "text": x.text,
              "created_at": x.created_at.isoformat(), "attachments": att[x.id]} for x in msgs]
 
 
@@ -187,4 +214,28 @@ def discussion_history(db: Session, storage, d: m.Discussion, limit: int, before
     if before_id:
         q = q.where(m.DiscussionMessage.id < before_id)
     msgs = list(db.scalars(q.order_by(m.DiscussionMessage.id.desc()).limit(limit)))[::-1]
-    return discussion_messages_out(db, storage, msgs)
+    return discussion_messages_out(db, storage, d.id, msgs)
+
+
+def discussion_attachment_query(discussion_id: int):
+    attachment = m.DiscussionMessageAttachment
+    return (
+        select(attachment)
+        .join(m.DiscussionMessage, m.DiscussionMessage.id == attachment.discussion_message_id)
+        .where(m.DiscussionMessage.discussion_id == discussion_id)
+    )
+
+
+def discussion_attachments(db: Session, storage, discussion_id: int) -> list[dict]:
+    items = db.scalars(discussion_attachment_query(discussion_id).order_by(m.DiscussionMessageAttachment.id.desc()))
+    path = f"/discussions/{discussion_id}/attachments"
+    return [{**attachment_out(storage, a, content_path=path), "message_id": a.discussion_message_id} for a in items]
+
+
+def get_discussion_attachment(db: Session, discussion_id: int, attachment_id: int) -> m.DiscussionMessageAttachment:
+    attachment = db.scalar(discussion_attachment_query(discussion_id).where(
+        m.DiscussionMessageAttachment.id == attachment_id,
+    ))
+    if attachment is None:
+        raise NotFound("Вложение не найдено")
+    return attachment

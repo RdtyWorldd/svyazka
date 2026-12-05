@@ -5,6 +5,7 @@ from sqlalchemy.orm import Session
 
 from app import models as m
 from app import realtime
+from app.attachments import AttachmentResponse
 from app.db import get_db
 from app.deps import current_user, require_role
 from app.projects import service
@@ -44,6 +45,13 @@ def my_projects(db: Session = Depends(get_db), me: m.User = Depends(current_user
 def get_project(project_id: int, db: Session = Depends(get_db), me: m.User = Depends(current_user)):
     a = service.get_access(db, me, project_id)
     return service.project_out(db, a.project, full=a.participant)   # админу — только организационные данные
+
+
+@router.get("/projects/{project_id}/members")
+def list_members(project_id: int, db: Session = Depends(get_db), me: m.User = Depends(current_user)):
+    a = service.get_access(db, me, project_id)
+    service.require_participant(a)
+    return service.project_members_out(db, a.project)
 
 
 @router.post("/projects/{project_id}/members", status_code=201)
@@ -117,6 +125,21 @@ def send_discussion_message(discussion_id: int, text: str = Form(""), files: lis
     msg = service.send_discussion_message(db, storage, me, d, a, text, files)
     realtime.publish(f"discussion:{discussion_id}", msg)
     return msg
+
+
+@router.get("/discussions/{discussion_id}/attachments")
+def discussion_attachments(discussion_id: int, db: Session = Depends(get_db), me: m.User = Depends(current_user),
+                           storage=Depends(get_storage)):
+    d, _ = service.get_discussion(db, me, discussion_id)
+    return service.discussion_attachments(db, storage, d.id)
+
+
+@router.get("/discussions/{discussion_id}/attachments/{attachment_id}/content", status_code=200, response_class=AttachmentResponse)
+def discussion_attachment_content(discussion_id: int, attachment_id: int, db: Session = Depends(get_db),
+                                  me: m.User = Depends(current_user), storage=Depends(get_storage)):
+    d, _ = service.get_discussion(db, me, discussion_id)
+    attachment = service.get_discussion_attachment(db, d.id, attachment_id)
+    return AttachmentResponse(storage.open(attachment.object_key), attachment)
 
 
 @router.get("/discussions/{discussion_id}/token")

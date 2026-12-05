@@ -1,0 +1,110 @@
+export interface User {
+  id: number
+  login: string
+  first_name: string
+  last_name: string
+  role: 'executor' | 'manager' | 'admin'
+  status: 'active' | 'blocked'
+  department: string | null
+  position: string | null
+}
+
+export interface Chat {
+  id: number
+  peer: { id: number; name: string; status: User['status'] }
+  last_message: {
+    id: number
+    sender_id: number
+    text: string
+    created_at: string
+    has_attachments: boolean
+  } | null
+}
+
+export interface Project {
+  id: number
+  name: string
+  status: 'active' | 'archived'
+  manager_id: number | null
+}
+
+export interface ProjectPerson {
+  id: number
+  name: string
+  status: User['status']
+}
+
+export interface ProjectRoster {
+  manager: ProjectPerson | null
+  members: ProjectPerson[]
+}
+
+export interface Topic {
+  id: number
+  project_id: number
+  name: string
+  status: Project['status']
+}
+
+export interface Attachment {
+  id: number
+  type: 'photo' | 'video' | 'audio' | 'document'
+  file_name: string
+  url: string
+  download_url?: string
+}
+
+export interface Message {
+  id: number
+  sender_id: number
+  sender_name?: string
+  text: string
+  created_at: string
+  attachments: Attachment[]
+}
+
+export class ApiError extends Error {
+  constructor(message: string, readonly status: number) {
+    super(message)
+  }
+}
+
+type ApiOptions = RequestInit & { token?: string; json?: object }
+
+async function request(path: string, { token, json, ...options }: ApiOptions = {}) {
+  const headers = new Headers(options.headers)
+  if (token) headers.set('Authorization', `Bearer ${token}`)
+  if (json) headers.set('Content-Type', 'application/json')
+
+  const response = await fetch(`/api${path}`, {
+    ...options,
+    headers,
+    body: json ? JSON.stringify(json) : options.body,
+  })
+
+  if (!response.ok) {
+    const body = await response.json().catch(() => null)
+    const message = typeof body?.detail === 'string'
+      ? body.detail
+      : 'Сервер не смог обработать запрос. Попробуйте ещё раз.'
+    throw new ApiError(message, response.status)
+  }
+
+  return response
+}
+
+export async function api<T>(path: string, options?: ApiOptions): Promise<T> {
+  const response = await request(path, options)
+  return response.json() as Promise<T>
+}
+
+export async function attachmentBlob(path: string, token: string, signal?: AbortSignal) {
+  const response = await request(path, { token, signal })
+  return response.blob()
+}
+
+export function errorText(error: unknown) {
+  return error instanceof ApiError ? error.message : 'Не удалось связаться с сервером.'
+}
+
+export const refreshInterval = 3000
