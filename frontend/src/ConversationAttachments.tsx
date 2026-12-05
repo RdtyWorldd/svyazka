@@ -1,9 +1,9 @@
-import { AudioOutlined, DownloadOutlined, FileOutlined, VideoCameraOutlined } from '@ant-design/icons'
-import { useQuery } from '@tanstack/react-query'
+import { AudioOutlined, DownloadOutlined, FileOutlined, LoadingOutlined, VideoCameraOutlined } from '@ant-design/icons'
+import { useMutation, useQuery } from '@tanstack/react-query'
 import { Button, Drawer, Image, Tabs } from 'antd'
-import { useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 
-import { api, ApiError, type Attachment } from './api'
+import { api, ApiError, attachmentBlob, type Attachment } from './api'
 import { Loading, Placeholder, RequestError } from './ui'
 
 const categories = [
@@ -13,59 +13,93 @@ const categories = [
   { key: 'document', label: 'Документы' },
 ] as const
 
-function AttachmentPhoto({ attachment }: { attachment: Attachment }) {
-  const [source, setSource] = useState(attachment.url)
-  const [previewSource, setPreviewSource] = useState<string>()
+interface AttachmentProps {
+  attachment: Attachment
+  token: string
+}
+
+function AttachmentPhoto({ attachment, token }: AttachmentProps) {
+  const placeholder = useRef<HTMLDivElement>(null)
+  const [visible, setVisible] = useState(false)
+  const [source, setSource] = useState<string>()
   const [failed, setFailed] = useState(false)
+  const photo = useQuery({
+    queryKey: ['attachment-photo', attachment.url],
+    queryFn: ({ signal }) => attachmentBlob(attachment.url, token, signal),
+    enabled: visible,
+    staleTime: Infinity,
+    gcTime: 0,
+  })
 
-  if (failed) {
-    return (
-      <div className="attachment-photo-error">
-        <span>Не удалось открыть «{attachment.file_name}»</span>
-        <Button size="small" onClick={() => { setSource(attachment.url); setFailed(false) }}>Повторить</Button>
-      </div>
-    )
-  }
+  useEffect(() => {
+    const node = placeholder.current
+    if (!node || visible) return
+    if (!window.IntersectionObserver) {
+      setVisible(true)
+      return
+    }
+    const observer = new IntersectionObserver(([entry]) => {
+      if (entry.isIntersecting) setVisible(true)
+    })
+    observer.observe(node)
+    return () => observer.disconnect()
+  }, [visible])
+
+  useEffect(() => {
+    if (!photo.data) return
+    const url = URL.createObjectURL(photo.data)
+    setSource(url)
+    return () => URL.revokeObjectURL(url)
+  }, [photo.data])
 
   return (
-    <Image
-      width="100%"
-      alt={attachment.file_name}
-      src={source}
-      loading="lazy"
-      preview={{
-        src: previewSource ?? source,
-        onOpenChange: (open) => setPreviewSource(open ? attachment.url : undefined),
-      }}
-      onError={() => {
-        // Keep a working image URL across history refreshes. Retry with a newer signed URL if one is available.
-        if (source !== attachment.url) setSource(attachment.url)
-        else setFailed(true)
-      }}
-    />
+    <div ref={placeholder} className="attachment-photo">
+      {photo.isError || failed ? (
+        <div className="attachment-photo-error">
+          <span>Не удалось открыть «{attachment.file_name}»</span>
+          <Button size="small" onClick={() => { setFailed(false); void photo.refetch() }}>Повторить</Button>
+        </div>
+      ) : source ? (
+        <Image width="100%" alt={attachment.file_name} src={source} onError={() => setFailed(true)} />
+      ) : (
+        <div className="attachment-photo-loading" aria-hidden="true">{photo.isFetching && <LoadingOutlined />}</div>
+      )}
+    </div>
   )
 }
 
-function AttachmentFile({ attachment }: { attachment: Attachment }) {
+function AttachmentFile({ attachment, token }: AttachmentProps) {
   const Icon = attachment.type === 'video' ? VideoCameraOutlined : attachment.type === 'audio' ? AudioOutlined : FileOutlined
-
+  const download = useMutation({
+    mutationFn: () => attachmentBlob(attachment.download_url ?? attachment.url, token),
+    onSuccess: (file) => {
+      const url = URL.createObjectURL(file)
+      const link = document.createElement('a')
+      link.href = url
+      link.download = attachment.file_name
+      link.click()
+      window.setTimeout(() => URL.revokeObjectURL(url), 1000)
+    },
+  })
   return (
-    <a
-      className="attachment-file"
-      href={attachment.download_url ?? attachment.url}
-      download={attachment.file_name}
-      target={attachment.download_url ? undefined : '_blank'}
-      rel="noopener noreferrer"
-      aria-label={`Скачать ${attachment.file_name}`}
-    >
-      <Icon aria-hidden="true" />
-      <span>{attachment.file_name}</span>
-      <DownloadOutlined aria-hidden="true" />
-    </a>
+    <div className="attachment-file-entry">
+      <button
+        type="button"
+        className="attachment-file"
+        aria-label={`Скачать ${attachment.file_name}`}
+        disabled={download.isPending}
+        onClick={() => download.mutate()}
+      >
+        <Icon aria-hidden="true" />
+        <span>{attachment.file_name}</span>
+        {download.isPending ? <LoadingOutlined aria-hidden="true" /> : <DownloadOutlined aria-hidden="true" />}
+      </button>
+      {download.isError && <RequestError error={download.error} />}
+    </div>
   )
 }
 
-export function MessageAttachments({ attachments }: { attachments: Attachment[] }) {
+export function MessageAttachments({ attachments, token }: { attachments: Attachment[]; token: string }) {
   const photos = attachments.filter(({ type }) => type === 'photo')
   const files = attachments.filter(({ type }) => type !== 'photo')
 
@@ -73,10 +107,10 @@ export function MessageAttachments({ attachments }: { attachments: Attachment[] 
     <div className="message-attachments">
       {photos.length > 0 && (
         <div className="message-photos">
-          {photos.map((attachment) => <AttachmentPhoto key={attachment.id} attachment={attachment} />)}
+          {photos.map((attachment) => <AttachmentPhoto key={attachment.id} attachment={attachment} token={token} />)}
         </div>
       )}
-      {files.map((attachment) => <AttachmentFile key={attachment.id} attachment={attachment} />)}
+      {files.map((attachment) => <AttachmentFile key={attachment.id} attachment={attachment} token={token} />)}
     </div>
   )
 }
@@ -113,8 +147,8 @@ export function ConversationAttachments({ token, kind, id, onClose }: {
               children: matching.length ? (
                 <div className={key === 'photo' ? 'attachment-gallery-photos' : 'attachment-gallery-files'}>
                   {matching.map((attachment) => key === 'photo'
-                    ? <AttachmentPhoto key={attachment.id} attachment={attachment} />
-                    : <AttachmentFile key={attachment.id} attachment={attachment} />)}
+                    ? <AttachmentPhoto key={attachment.id} attachment={attachment} token={token} />
+                    : <AttachmentFile key={attachment.id} attachment={attachment} token={token} />)}
                 </div>
               ) : <Placeholder>В этой категории пока нет файлов</Placeholder>,
             }

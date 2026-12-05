@@ -1,7 +1,7 @@
 import { CloseOutlined, MessageOutlined, PaperClipOutlined, SendOutlined } from '@ant-design/icons'
 import { useInfiniteQuery, useMutation, useQueryClient } from '@tanstack/react-query'
 import { Alert, Button, Input } from 'antd'
-import { Fragment, useLayoutEffect, useRef, useState, type ReactNode } from 'react'
+import { Fragment, useLayoutEffect, useRef, useState, type ClipboardEvent, type DragEvent, type ReactNode } from 'react'
 
 import { api, ApiError, refreshInterval, type Message } from './api'
 import { ConversationAttachments, MessageAttachments } from './ConversationAttachments'
@@ -33,6 +33,7 @@ export function Conversation({ token, userId, kind, id, title, subtitle, icon, r
   const [draftFiles, setDraftFiles] = useState<DraftFile[]>([])
   const [fileError, setFileError] = useState<string | null>(null)
   const [attachmentsOpen, setAttachmentsOpen] = useState(false)
+  const [draggingFiles, setDraggingFiles] = useState(false)
   const filePicker = useRef<HTMLInputElement>(null)
   const nextFileId = useRef(0)
   const log = useRef<HTMLDivElement>(null)
@@ -114,7 +115,37 @@ export function Conversation({ token, userId, kind, id, title, subtitle, icon, r
   const messages = history.data?.pages.slice().reverse().flat() ?? []
   const denied = history.error instanceof ApiError && [401, 403, 404].includes(history.error.status)
   const canWrite = history.data && !denied && !readOnly
+  const canAttach = canWrite && !send.isPending && !attachmentsOpen
   const hasDraft = Boolean(draft.trim() || draftFiles.length)
+
+  function onDragOver(event: DragEvent<HTMLDivElement>) {
+    if (!event.dataTransfer.types.includes('Files')) return
+    event.preventDefault()
+    event.dataTransfer.dropEffect = canAttach ? 'copy' : 'none'
+    setDraggingFiles(Boolean(canAttach))
+  }
+
+  function onDragLeave(event: DragEvent<HTMLDivElement>) {
+    if (!(event.relatedTarget instanceof Node) || !event.currentTarget.contains(event.relatedTarget)) {
+      setDraggingFiles(false)
+    }
+  }
+
+  function onDrop(event: DragEvent<HTMLDivElement>) {
+    const { files, types } = event.dataTransfer
+    if (!files.length && !types.includes('Files')) return
+    event.preventDefault()
+    setDraggingFiles(false)
+    if (canAttach && files.length) addFiles(files)
+  }
+
+  function onPaste(event: ClipboardEvent<HTMLTextAreaElement>) {
+    const { files } = event.clipboardData
+    if (canAttach && files.length) {
+      event.preventDefault()
+      addFiles(files)
+    }
+  }
 
   function submit() {
     if (canWrite && hasDraft && !send.isPending) {
@@ -123,7 +154,7 @@ export function Conversation({ token, userId, kind, id, title, subtitle, icon, r
   }
 
   return (
-    <>
+    <div className="conversation-content" onDragOver={onDragOver} onDragLeave={onDragLeave} onDrop={onDrop}>
       <header className="conversation-header">
         <Button type="text" className="conversation-back" onClick={onBack}>Назад</Button>
         {icon}
@@ -170,7 +201,7 @@ export function Conversation({ token, userId, kind, id, title, subtitle, icon, r
                     <div className="message-bubble">
                       {message.sender_name && <div className="message-author">{message.sender_name}</div>}
                       {message.text && <div className="message-text">{message.text}</div>}
-                      {!!message.attachments.length && <MessageAttachments attachments={message.attachments} />}
+                      {!!message.attachments.length && <MessageAttachments attachments={message.attachments} token={token} />}
                       <time className="message-time" dateTime={date.toISOString()}>{messageTime(date)}</time>
                     </div>
                   </article>
@@ -209,8 +240,8 @@ export function Conversation({ token, userId, kind, id, title, subtitle, icon, r
               event.currentTarget.value = ''
             }} />
             <Button
-              type="text"
-              icon={<PaperClipOutlined aria-hidden="true" />}
+              type="primary"
+              icon={<PaperClipOutlined aria-hidden="true" style={{ fontSize: '1.375rem' }} />}
               aria-label="Прикрепить файлы"
               title="Прикрепить файлы"
               disabled={send.isPending}
@@ -223,6 +254,7 @@ export function Conversation({ token, userId, kind, id, title, subtitle, icon, r
               aria-label="Сообщение"
               value={draft}
               readOnly={send.isPending}
+              onPaste={onPaste}
               onChange={(event) => setDraft(event.target.value)}
               onPressEnter={(event) => {
                 if (!event.shiftKey && !event.nativeEvent.isComposing) {
@@ -242,9 +274,12 @@ export function Conversation({ token, userId, kind, id, title, subtitle, icon, r
           </div>
         </form>
       )}
+      {draggingFiles && canAttach && (
+        <div className="conversation-drop" role="status">Отпустите файлы, чтобы прикрепить</div>
+      )}
       {attachmentsOpen && !denied && (
         <ConversationAttachments token={token} kind={kind} id={id} onClose={() => setAttachmentsOpen(false)} />
       )}
-    </>
+    </div>
   )
 }

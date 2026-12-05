@@ -4,6 +4,7 @@ from sqlalchemy.orm import Session
 
 from app import models as m
 from app import realtime
+from app.attachments import AttachmentResponse
 from app.chats import service
 from app.db import get_db
 from app.deps import current_user
@@ -46,6 +47,14 @@ def send(chat_id: int, text: str = Form(""), files: list[UploadFile] = File(defa
 def attachments(chat_id: int, db: Session = Depends(get_db), me: m.User = Depends(current_user), storage=Depends(get_storage)):
     service.get_chat_for(db, me, chat_id)
     return service.chat_attachments(db, storage, chat_id)
+
+
+@router.get("/{chat_id}/attachments/{attachment_id}/content", status_code=200, response_class=AttachmentResponse)
+def attachment_content(chat_id: int, attachment_id: int, db: Session = Depends(get_db),
+                       me: m.User = Depends(current_user), storage=Depends(get_storage)):
+    service.get_chat_for(db, me, chat_id)
+    attachment = service.get_chat_attachment(db, chat_id, attachment_id)
+    return AttachmentResponse(storage.open(attachment.object_key), attachment)
 
 
 @router.get("/{chat_id}/token")

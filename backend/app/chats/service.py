@@ -68,12 +68,12 @@ def send_message(db: Session, storage, me: m.User, chat: m.Chat, text: str, file
     db.flush()
     add_attachments(db, storage, m.MessageAttachment, {"message_id": msg.id, "chat_id": chat.id}, f"chats/{chat.id}", files)
     db.commit()
-    return message_out(db, storage, [msg])[0]
+    return message_out(db, storage, chat.id, [msg])[0]
 
 
-def message_out(db: Session, storage, msgs: list[m.Message]) -> list[dict]:
+def message_out(db: Session, storage, chat_id: int, msgs: list[m.Message]) -> list[dict]:
     att = attachments_by(db, storage, m.MessageAttachment, m.MessageAttachment.message_id,
-                         [x.id for x in msgs], with_download=True)
+                         [x.id for x in msgs], content_path=f"/chats/{chat_id}/attachments")
     return [{"id": x.id, "chat_id": x.chat_id, "sender_id": x.sender_id, "text": x.text,
              "created_at": x.created_at.isoformat(), "attachments": att[x.id]} for x in msgs]
 
@@ -83,9 +83,18 @@ def history(db: Session, storage, chat_id: int, limit: int, before_id: int | Non
     if before_id:
         q = q.where(m.Message.id < before_id)
     msgs = list(db.scalars(q.order_by(m.Message.id.desc()).limit(limit)))[::-1]
-    return message_out(db, storage, msgs)
+    return message_out(db, storage, chat_id, msgs)
 
 
 def chat_attachments(db: Session, storage, chat_id: int) -> list[dict]:
     items = db.scalars(select(m.MessageAttachment).where(m.MessageAttachment.chat_id == chat_id).order_by(m.MessageAttachment.id.desc()))
-    return [{**attachment_out(storage, a, with_download=True), "message_id": a.message_id} for a in items]
+    return [{**attachment_out(storage, a, content_path=f"/chats/{chat_id}/attachments"), "message_id": a.message_id} for a in items]
+
+
+def get_chat_attachment(db: Session, chat_id: int, attachment_id: int) -> m.MessageAttachment:
+    attachment = db.scalar(select(m.MessageAttachment).where(
+        m.MessageAttachment.chat_id == chat_id, m.MessageAttachment.id == attachment_id,
+    ))
+    if attachment is None:
+        raise NotFound("Вложение не найдено")
+    return attachment

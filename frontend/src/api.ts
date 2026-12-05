@@ -71,7 +71,7 @@ export class ApiError extends Error {
 
 type ApiOptions = RequestInit & { token?: string; json?: object }
 
-export async function api<T>(path: string, { token, json, ...options }: ApiOptions = {}): Promise<T> {
+async function request(path: string, { token, json, ...options }: ApiOptions = {}) {
   const headers = new Headers(options.headers)
   if (token) headers.set('Authorization', `Bearer ${token}`)
   if (json) headers.set('Content-Type', 'application/json')
@@ -90,7 +90,17 @@ export async function api<T>(path: string, { token, json, ...options }: ApiOptio
     throw new ApiError(message, response.status)
   }
 
+  return response
+}
+
+export async function api<T>(path: string, options?: ApiOptions): Promise<T> {
+  const response = await request(path, options)
   return response.json() as Promise<T>
+}
+
+export async function attachmentBlob(path: string, token: string, signal?: AbortSignal) {
+  const response = await request(path, { token, signal })
+  return response.blob()
 }
 
 export function errorText(error: unknown) {

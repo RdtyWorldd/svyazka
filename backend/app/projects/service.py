@@ -190,14 +190,15 @@ def send_discussion_message(db: Session, storage, user: m.User, d: m.Discussion,
     db.flush()
     add_attachments(db, storage, m.DiscussionMessageAttachment, {"discussion_message_id": msg.id}, f"discussions/{d.id}", files)
     db.commit()
-    return discussion_messages_out(db, storage, [msg])[0]
+    return discussion_messages_out(db, storage, d.id, [msg])[0]
 
 
-def discussion_messages_out(db: Session, storage, msgs: list[m.DiscussionMessage]) -> list[dict]:
+def discussion_messages_out(db: Session, storage, discussion_id: int, msgs: list[m.DiscussionMessage]) -> list[dict]:
     if not msgs:
         return []
     att = attachments_by(db, storage, m.DiscussionMessageAttachment,
-                         m.DiscussionMessageAttachment.discussion_message_id, [x.id for x in msgs], with_download=True)
+                         m.DiscussionMessageAttachment.discussion_message_id, [x.id for x in msgs],
+                         content_path=f"/discussions/{discussion_id}/attachments")
     sender_ids = {msg.sender_id for msg in msgs}
     authors = {
         user.id: f"{user.last_name} {user.first_name}"
@@ -213,15 +214,28 @@ def discussion_history(db: Session, storage, d: m.Discussion, limit: int, before
     if before_id:
         q = q.where(m.DiscussionMessage.id < before_id)
     msgs = list(db.scalars(q.order_by(m.DiscussionMessage.id.desc()).limit(limit)))[::-1]
-    return discussion_messages_out(db, storage, msgs)
+    return discussion_messages_out(db, storage, d.id, msgs)
 
 
-def discussion_attachments(db: Session, storage, discussion_id: int) -> list[dict]:
+def discussion_attachment_query(discussion_id: int):
     attachment = m.DiscussionMessageAttachment
-    items = db.scalars(
+    return (
         select(attachment)
         .join(m.DiscussionMessage, m.DiscussionMessage.id == attachment.discussion_message_id)
         .where(m.DiscussionMessage.discussion_id == discussion_id)
-        .order_by(attachment.id.desc())
     )
-    return [{**attachment_out(storage, a, with_download=True), "message_id": a.discussion_message_id} for a in items]
+
+
+def discussion_attachments(db: Session, storage, discussion_id: int) -> list[dict]:
+    items = db.scalars(discussion_attachment_query(discussion_id).order_by(m.DiscussionMessageAttachment.id.desc()))
+    path = f"/discussions/{discussion_id}/attachments"
+    return [{**attachment_out(storage, a, content_path=path), "message_id": a.discussion_message_id} for a in items]
+
+
+def get_discussion_attachment(db: Session, discussion_id: int, attachment_id: int) -> m.DiscussionMessageAttachment:
+    attachment = db.scalar(discussion_attachment_query(discussion_id).where(
+        m.DiscussionMessageAttachment.id == attachment_id,
+    ))
+    if attachment is None:
+        raise NotFound("Вложение не найдено")
+    return attachment

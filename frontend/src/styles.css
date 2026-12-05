@@ -198,6 +198,23 @@ h1, h2 { margin: 0; }
   background-size: 1.35rem 1.35rem;
 }
 
+.conversation-content { position: relative; display: flex; flex: 1; flex-direction: column; min-height: 0; }
+.conversation-drop {
+  position: absolute;
+  z-index: 1;
+  inset: .65rem;
+  display: grid;
+  place-items: center;
+  padding: 1rem;
+  border: 2px dashed var(--accent);
+  border-radius: .8rem;
+  background: #edf8f6f2;
+  color: var(--accent);
+  font-weight: 650;
+  text-align: center;
+  pointer-events: none;
+}
+
 .conversation-heading { display: grid; min-width: 0; gap: .18rem; color: var(--secondary); font-size: .875rem; }
 .conversation-heading h2 { color: var(--text); font-size: 1.1rem; line-height: 1.25; overflow-wrap: anywhere; }
 .conversation-title {
@@ -267,18 +284,27 @@ h1, h2 { margin: 0; }
 .message-photos .ant-image, .attachment-gallery-photos .ant-image { overflow: hidden; border-radius: .55rem; background: #e6eef1; }
 .message-photos .ant-image-img { display: block; width: 100%; aspect-ratio: 4 / 3; object-fit: contain; }
 .attachment-gallery-photos .ant-image-img { display: block; width: 100%; aspect-ratio: 1; object-fit: cover; }
+.attachment-photo { min-width: 0; }
+.attachment-photo-loading { display: grid; place-items: center; aspect-ratio: 4 / 3; border-radius: .55rem; background: #e6eef1; color: var(--accent); }
+.attachment-gallery-photos .attachment-photo-loading { aspect-ratio: 1; }
 .attachment-photo-error { display: grid; align-content: center; justify-items: start; gap: .3rem; padding: .5rem; border-radius: .55rem; background: #eef4f7; overflow-wrap: anywhere; }
+.attachment-file-entry { min-width: 0; }
 .attachment-file {
   display: flex;
+  width: 100%;
   min-width: 0;
   align-items: center;
   gap: .55rem;
   padding: .55rem .65rem;
+  border: 0;
   border-radius: .55rem;
   background: #eef4f7;
   color: var(--text);
+  text-align: left;
+  cursor: pointer;
 }
-.attachment-file:hover { background: #dceded; color: #205d5b; }
+.attachment-file:not(:disabled):hover { background: #dceded; color: #205d5b; }
+.attachment-file:disabled { cursor: progress; }
 .attachment-file span:not(.anticon) { flex: 1; min-width: 0; overflow-wrap: anywhere; }
 .attachment-file .anticon { flex: none; color: var(--accent); }
 

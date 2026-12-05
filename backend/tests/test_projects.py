@@ -86,9 +86,16 @@ def test_discussion_attachments_include_older_files_and_require_membership(clien
     assert len(client.get(f"{current}/messages", params={"limit": 1}, headers=participant).json()) == 1
     response = client.get(f"{current}/attachments", headers=participant)
     assert response.status_code == 200
-    assert [(a["file_name"], a["type"]) for a in response.json()] == [("sample.mp3", "audio"), ("plan.txt", "document")]
+    files = response.json()
+    assert [(a["file_name"], a["type"]) for a in files] == [("sample.mp3", "audio"), ("plan.txt", "document")]
+    audio = client.get(files[0]["url"], headers=participant)
+    assert audio.status_code == 200 and audio.content == b"sample"
+    assert audio.headers["content-type"] == "audio/mpeg"
+    assert client.get(f"{other}/attachments/{files[0]['id']}/content", headers=participant).status_code == 404
     assert client.get(f"{current}/attachments", headers=users.h("eve")).status_code == 404
     assert client.get(f"{current}/attachments", headers=users.h("admin")).status_code == 403
+    assert client.delete(f"/projects/{project}/members/{users.ids['ann']}", headers=owner).status_code == 200
+    assert client.get(files[0]["url"], headers=participant).status_code == 404
 
 
 def test_archived_project_is_read_only(client, users, project):
