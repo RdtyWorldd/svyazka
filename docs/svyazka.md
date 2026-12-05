@@ -230,6 +230,7 @@
 Каждая задача содержит:
 - название задачи;
 - описание задачи;
+- необязательные вложения к описанию;
 - список исполнителей;
 - замечания.
 
@@ -356,6 +357,7 @@
 Предварительные названия таблиц:
 - `message_attachments` — вложения личных сообщений (`message_id`);
 - `discussion_message_attachments` — вложения сообщений обсуждений (`discussion_message_id`);
+- `task_attachments` — вложения к описанию задачи (`task_id`);
 - `task_note_attachments` — вложения замечаний (`note_id`);
 - `task_note_comment_attachments` — вложения комментариев (`comment_id`);
 - `task_report_attachments` — вложения итоговых отчётов (`report_id`).

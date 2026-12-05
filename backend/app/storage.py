@@ -24,8 +24,14 @@ class MinioStorage:
 
     def put(self, folder: str, file_name: str, data: bytes, content_type: str) -> str:
         key = f"{folder}/{uuid.uuid4().hex}-{file_name}"
-        self.client.put_object(self.bucket, key, io.BytesIO(data), len(data), content_type=content_type)
+        try:
+            self.client.put_object(self.bucket, key, io.BytesIO(data), len(data), content_type=content_type)
+        except (S3Error, HTTPError) as exc:
+            raise ServiceUnavailable("Не удалось сохранить вложение") from exc
         return key
+
+    def remove(self, key: str):
+        self.client.remove_object(self.bucket, key)
 
     def url(self, key: str) -> str:
         return self.client.presigned_get_object(self.bucket, key, expires=timedelta(hours=1))
@@ -52,6 +58,9 @@ class FakeStorage:
         key = f"{folder}/{uuid.uuid4().hex}-{file_name}"
         self.files[key] = (data, content_type)
         return key
+
+    def remove(self, key):
+        self.files.pop(key, None)
 
     def url(self, key: str) -> str:
         return f"http://fake-storage/{key}"

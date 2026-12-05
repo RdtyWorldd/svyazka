@@ -36,7 +36,7 @@ backend/app/
   deps.py        текущий пользователь и проверка роли
   storage.py     MinIO (в тестах — FakeStorage)
   realtime.py    Centrifugo: токены и публикация событий
-  attachments.py общий код вложений (5 таблиц)
+  attachments.py общий код загрузки и скачивания вложений
   users/ chats/ projects/ tasks/   router.py + service.py
 backend/tests/   pytest
 ```

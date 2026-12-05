@@ -98,6 +98,7 @@ export function App() {
     <Suspense fallback={<Loading />}>
       <Routes>
         <Route path="/login" element={<Navigate to="/messages" replace />} />
+        <Route path="/projects/:itemId/tasks/:taskId?" element={<Workspace token={token} user={profile.data} onLogout={signOut} taskSection />} />
         <Route path="/:section/:itemId?/:topicId?" element={<Workspace token={token} user={profile.data} onLogout={signOut} />} />
         <Route path="*" element={<Navigate to="/messages" replace />} />
       </Routes>

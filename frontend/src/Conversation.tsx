@@ -3,13 +3,12 @@ import { useInfiniteQuery, useMutation, useQueryClient } from '@tanstack/react-q
 import { Alert, Button, Input } from 'antd'
 import { Fragment, useLayoutEffect, useRef, useState, type ClipboardEvent, type DragEvent, type ReactNode } from 'react'
 
-import { api, ApiError, refreshInterval, type Message } from './api'
+import { api, ApiError, maxAttachmentSize, refreshInterval, type Message } from './api'
 import { ConversationAttachments, MessageAttachments } from './ConversationAttachments'
 import { dayLabel, messageTime, timestamp } from './format'
 import { Loading, Placeholder, RequestError } from './ui'
 
 const pageSize = 50
-const maxFileSize = 20 * 1024 * 1024
 
 interface DraftFile {
   id: number
@@ -105,7 +104,7 @@ export function Conversation({ token, userId, kind, id, title, subtitle, icon, r
     const accepted: DraftFile[] = []
     const rejected: string[] = []
     for (const file of Array.from(files ?? [])) {
-      if (file.size > maxFileSize) rejected.push(file.name)
+      if (file.size > maxAttachmentSize) rejected.push(file.name)
       else accepted.push({ id: nextFileId.current++, file })
     }
     setDraftFiles((current) => [...current, ...accepted])
