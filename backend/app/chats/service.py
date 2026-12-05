@@ -2,7 +2,7 @@ from sqlalchemy import case, or_, select
 from sqlalchemy.orm import Session
 
 from app import models as m
-from app.attachments import add_attachments, attachments_by
+from app.attachments import add_attachments, attachment_out, attachments_by
 from app.errors import BadRequest, Forbidden, NotFound
 
 
@@ -72,7 +72,8 @@ def send_message(db: Session, storage, me: m.User, chat: m.Chat, text: str, file
 
 
 def message_out(db: Session, storage, msgs: list[m.Message]) -> list[dict]:
-    att = attachments_by(db, storage, m.MessageAttachment, m.MessageAttachment.message_id, [x.id for x in msgs])
+    att = attachments_by(db, storage, m.MessageAttachment, m.MessageAttachment.message_id,
+                         [x.id for x in msgs], with_download=True)
     return [{"id": x.id, "chat_id": x.chat_id, "sender_id": x.sender_id, "text": x.text,
              "created_at": x.created_at.isoformat(), "attachments": att[x.id]} for x in msgs]
 
@@ -87,4 +88,4 @@ def history(db: Session, storage, chat_id: int, limit: int, before_id: int | Non
 
 def chat_attachments(db: Session, storage, chat_id: int) -> list[dict]:
     items = db.scalars(select(m.MessageAttachment).where(m.MessageAttachment.chat_id == chat_id).order_by(m.MessageAttachment.id.desc()))
-    return [{"id": a.id, "message_id": a.message_id, "type": a.type, "file_name": a.file_name, "url": storage.url(a.object_key)} for a in items]
+    return [{**attachment_out(storage, a, with_download=True), "message_id": a.message_id} for a in items]

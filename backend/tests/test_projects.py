@@ -67,6 +67,30 @@ def test_discussions(client, users, project):
     assert client.post(f"/discussions/{d}/messages", data={"text": "x"}, headers=users.h("ann")).status_code == 409
 
 
+def test_discussion_attachments_include_older_files_and_require_membership(client, users, project):
+    owner = users.h("boss")
+    participant = users.h("ann")
+    topics = f"/projects/{project}/discussions"
+    topic_ids = [client.post(topics, json={"name": name}, headers=owner).json()["id"] for name in ("План", "Итоги")]
+    current, other = (f"/discussions/{topic_id}" for topic_id in topic_ids)
+    for path, name, mime_type in [
+        (current, "plan.txt", "text/plain"),
+        (current, "sample.mp3", "audio/mpeg"),
+        (other, "summary.txt", "text/plain"),
+    ]:
+        response = client.post(f"{path}/messages", files={"files": (name, b"sample", mime_type)}, headers=participant)
+        assert response.status_code == 201
+        assert response.json()["text"] == ""
+
+    assert client.post(f"{current}/archive", headers=owner).status_code == 200
+    assert len(client.get(f"{current}/messages", params={"limit": 1}, headers=participant).json()) == 1
+    response = client.get(f"{current}/attachments", headers=participant)
+    assert response.status_code == 200
+    assert [(a["file_name"], a["type"]) for a in response.json()] == [("sample.mp3", "audio"), ("plan.txt", "document")]
+    assert client.get(f"{current}/attachments", headers=users.h("eve")).status_code == 404
+    assert client.get(f"{current}/attachments", headers=users.h("admin")).status_code == 403
+
+
 def test_archived_project_is_read_only(client, users, project):
     d = client.post(f"/projects/{project}/discussions", json={"name": "D"}, headers=users.h("boss")).json()["id"]
     t = _task(client, users, project)

@@ -2,7 +2,7 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from app import models as m
-from app.attachments import add_attachments, attachments_by
+from app.attachments import add_attachments, attachment_out, attachments_by
 from app.errors import BadRequest, Conflict, Forbidden, NotFound
 
 
@@ -197,7 +197,7 @@ def discussion_messages_out(db: Session, storage, msgs: list[m.DiscussionMessage
     if not msgs:
         return []
     att = attachments_by(db, storage, m.DiscussionMessageAttachment,
-                         m.DiscussionMessageAttachment.discussion_message_id, [x.id for x in msgs])
+                         m.DiscussionMessageAttachment.discussion_message_id, [x.id for x in msgs], with_download=True)
     sender_ids = {msg.sender_id for msg in msgs}
     authors = {
         user.id: f"{user.last_name} {user.first_name}"
@@ -214,3 +214,14 @@ def discussion_history(db: Session, storage, d: m.Discussion, limit: int, before
         q = q.where(m.DiscussionMessage.id < before_id)
     msgs = list(db.scalars(q.order_by(m.DiscussionMessage.id.desc()).limit(limit)))[::-1]
     return discussion_messages_out(db, storage, msgs)
+
+
+def discussion_attachments(db: Session, storage, discussion_id: int) -> list[dict]:
+    attachment = m.DiscussionMessageAttachment
+    items = db.scalars(
+        select(attachment)
+        .join(m.DiscussionMessage, m.DiscussionMessage.id == attachment.discussion_message_id)
+        .where(m.DiscussionMessage.discussion_id == discussion_id)
+        .order_by(attachment.id.desc())
+    )
+    return [{**attachment_out(storage, a, with_download=True), "message_id": a.discussion_message_id} for a in items]

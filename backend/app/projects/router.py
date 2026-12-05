@@ -126,6 +126,13 @@ def send_discussion_message(discussion_id: int, text: str = Form(""), files: lis
     return msg
 
 
+@router.get("/discussions/{discussion_id}/attachments")
+def discussion_attachments(discussion_id: int, db: Session = Depends(get_db), me: m.User = Depends(current_user),
+                           storage=Depends(get_storage)):
+    d, _ = service.get_discussion(db, me, discussion_id)
+    return service.discussion_attachments(db, storage, d.id)
+
+
 @router.get("/discussions/{discussion_id}/token")
 def discussion_token(discussion_id: int, db: Session = Depends(get_db), me: m.User = Depends(current_user)):
     service.get_discussion(db, me, discussion_id)

@@ -46,13 +46,21 @@ export interface Topic {
   status: Project['status']
 }
 
+export interface Attachment {
+  id: number
+  type: 'photo' | 'video' | 'audio' | 'document'
+  file_name: string
+  url: string
+  download_url?: string
+}
+
 export interface Message {
   id: number
   sender_id: number
   sender_name?: string
   text: string
   created_at: string
-  attachments: { id: number }[]
+  attachments: Attachment[]
 }
 
 export class ApiError extends Error {

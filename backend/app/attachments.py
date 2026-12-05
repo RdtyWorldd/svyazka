@@ -27,11 +27,18 @@ def add_attachments(db: Session, storage, model, fk: dict, folder: str, files: l
         db.add(model(type=kind_of(f.content_type), file_name=name, object_key=key, **fk, **(extra or {})))
 
 
-def attachments_by(db: Session, storage, model, column, ids: list[int]) -> dict[int, list[dict]]:
+def attachment_out(storage, attachment, *, with_download: bool = False) -> dict:
+    result = {"id": attachment.id, "type": attachment.type, "file_name": attachment.file_name,
+              "url": storage.url(attachment.object_key)}
+    if with_download and attachment.type != "photo":
+        result["download_url"] = storage.url(attachment.object_key, download_as=attachment.file_name)
+    return result
+
+
+def attachments_by(db: Session, storage, model, column, ids: list[int], *, with_download: bool = False) -> dict[int, list[dict]]:
     result: dict[int, list[dict]] = {i: [] for i in ids}
     if not ids:
         return result
     for a in db.scalars(select(model).where(column.in_(ids)).order_by(model.id)):
-        result[getattr(a, column.key)].append(
-            {"id": a.id, "type": a.type, "file_name": a.file_name, "url": storage.url(a.object_key)})
+        result[getattr(a, column.key)].append(attachment_out(storage, a, with_download=with_download))
     return result

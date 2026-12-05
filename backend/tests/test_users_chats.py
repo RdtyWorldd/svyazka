@@ -34,13 +34,17 @@ def test_chat_pair_is_unordered_and_unique(client, users):
 
 def test_chat_messages_and_attachments(client, users):
     chat = client.post("/chats", json={"user_id": users.ids["bob"]}, headers=users.h("ann")).json()["id"]
-    r = client.post(f"/chats/{chat}/messages", data={"text": "привет"},
-                    files=[("files", ("a.png", b"123", "image/png"))], headers=users.h("ann"))
+    r = client.post(f"/chats/{chat}/messages", data={"text": "привет"}, files=[
+        ("files", ("a.png", b"123", "image/png")),
+        ("files", ("план.txt", b"plan", "text/plain")),
+    ], headers=users.h("ann"))
     assert r.status_code == 201
     assert r.json()["attachments"][0]["type"] == "photo"
     hist = client.get(f"/chats/{chat}/messages", headers=users.h("bob")).json()
     assert hist[0]["text"] == "привет"
-    assert len(client.get(f"/chats/{chat}/attachments", headers=users.h("bob")).json()) == 1
+    attachments = client.get(f"/chats/{chat}/attachments", headers=users.h("bob")).json()
+    assert [a["file_name"] for a in attachments] == ["план.txt", "a.png"]
+    assert attachments[0]["download_url"] == hist[0]["attachments"][1]["download_url"]
     # посторонний не видит чат
     assert client.get(f"/chats/{chat}/messages", headers=users.h("eve")).status_code == 404
     assert client.post(f"/chats/{chat}/messages", data={"text": "x"}, headers=users.h("eve")).status_code == 404

@@ -2,6 +2,7 @@
 import io
 import uuid
 from datetime import timedelta
+from urllib.parse import quote
 
 from minio import Minio
 
@@ -23,8 +24,13 @@ class MinioStorage:
         self.client.put_object(self.bucket, key, io.BytesIO(data), len(data), content_type=content_type)
         return key
 
-    def url(self, key: str) -> str:
-        return self.client.presigned_get_object(self.bucket, key, expires=timedelta(hours=1))
+    def url(self, key: str, *, download_as: str | None = None) -> str:
+        response_headers = None
+        if download_as is not None:
+            response_headers = {"response-content-disposition": f"attachment; filename*=UTF-8''{quote(download_as, safe='')}"}
+        return self.client.presigned_get_object(
+            self.bucket, key, expires=timedelta(hours=1), response_headers=response_headers,
+        )
 
 
 class FakeStorage:
@@ -39,8 +45,9 @@ class FakeStorage:
         self.files[key] = data
         return key
 
-    def url(self, key: str) -> str:
-        return f"http://fake-storage/{key}"
+    def url(self, key: str, *, download_as: str | None = None) -> str:
+        url = f"http://fake-storage/{key}"
+        return url if download_as is None else f"{url}?download={quote(download_as, safe='')}"
 
 
 _storage = None

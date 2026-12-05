@@ -1,13 +1,20 @@
-import { MessageOutlined, SendOutlined } from '@ant-design/icons'
+import { CloseOutlined, MessageOutlined, PaperClipOutlined, SendOutlined } from '@ant-design/icons'
 import { useInfiniteQuery, useMutation, useQueryClient } from '@tanstack/react-query'
-import { Button, Input } from 'antd'
+import { Alert, Button, Input } from 'antd'
 import { Fragment, useLayoutEffect, useRef, useState, type ReactNode } from 'react'
 
 import { api, ApiError, refreshInterval, type Message } from './api'
+import { ConversationAttachments, MessageAttachments } from './ConversationAttachments'
 import { dayLabel, messageTime, timestamp } from './format'
 import { Loading, Placeholder, RequestError } from './ui'
 
 const pageSize = 50
+const maxFileSize = 20 * 1024 * 1024
+
+interface DraftFile {
+  id: number
+  file: File
+}
 
 interface ConversationProps {
   token: string
@@ -23,6 +30,11 @@ interface ConversationProps {
 
 export function Conversation({ token, userId, kind, id, title, subtitle, icon, readOnly, onBack }: ConversationProps) {
   const [draft, setDraft] = useState('')
+  const [draftFiles, setDraftFiles] = useState<DraftFile[]>([])
+  const [fileError, setFileError] = useState<string | null>(null)
+  const [attachmentsOpen, setAttachmentsOpen] = useState(false)
+  const filePicker = useRef<HTMLInputElement>(null)
+  const nextFileId = useRef(0)
   const log = useRef<HTMLDivElement>(null)
   const followLatest = useRef(true)
   const readingPosition = useRef<{ height: number; top: number; pages: number } | null>(null)
@@ -42,15 +54,19 @@ export function Conversation({ token, userId, kind, id, title, subtitle, icon, r
   })
 
   const send = useMutation({
-    mutationFn: (text: string) => {
+    mutationFn: ({ text, files }: { text: string; files: File[] }) => {
       const body = new FormData()
       body.set('text', text)
+      for (const file of files) body.append('files', file)
       return api<Message>(path, { token, method: 'POST', body })
     },
-    onSuccess: () => {
+    onSuccess: (_message, { files }) => {
       followLatest.current = true
       setDraft('')
+      setDraftFiles([])
+      setFileError(null)
       void cache.invalidateQueries({ queryKey })
+      if (files.length) void cache.invalidateQueries({ queryKey: ['attachments', kind, id] })
       if (kind === 'chats') void cache.invalidateQueries({ queryKey: ['chats'] })
     },
     onError: (error) => {
@@ -84,13 +100,27 @@ export function Conversation({ token, userId, kind, id, title, subtitle, icon, r
     if (next.isFetchNextPageError && readingPosition.current === anchor) readingPosition.current = null
   }
 
-  function submit() {
-    if (!readOnly && draft.trim() && !send.isPending) send.mutate(draft.trim())
+  function addFiles(files: FileList | null) {
+    const accepted: DraftFile[] = []
+    const rejected: string[] = []
+    for (const file of Array.from(files ?? [])) {
+      if (file.size > maxFileSize) rejected.push(file.name)
+      else accepted.push({ id: nextFileId.current++, file })
+    }
+    setDraftFiles((current) => [...current, ...accepted])
+    setFileError(rejected.length ? `Лимит на файл — 20 МиБ. Слишком большие файлы: ${rejected.join(', ')}.` : null)
   }
 
   const messages = history.data?.pages.slice().reverse().flat() ?? []
   const denied = history.error instanceof ApiError && [401, 403, 404].includes(history.error.status)
   const canWrite = history.data && !denied && !readOnly
+  const hasDraft = Boolean(draft.trim() || draftFiles.length)
+
+  function submit() {
+    if (canWrite && hasDraft && !send.isPending) {
+      send.mutate({ text: draft.trim(), files: draftFiles.map(({ file }) => file) })
+    }
+  }
 
   return (
     <>
@@ -98,7 +128,12 @@ export function Conversation({ token, userId, kind, id, title, subtitle, icon, r
         <Button type="text" className="conversation-back" onClick={onBack}>Назад</Button>
         {icon}
         <div className="conversation-heading">
-          <h2>{title}</h2>
+          <h2>
+            <button type="button" className="conversation-title" title="Вложения" aria-haspopup="dialog" disabled={denied} onClick={() => setAttachmentsOpen(true)}>
+              <span>{title}</span>
+              <PaperClipOutlined aria-hidden="true" />
+            </button>
+          </h2>
           {subtitle && <div>{subtitle}</div>}
         </div>
       </header>
@@ -134,7 +169,8 @@ export function Conversation({ token, userId, kind, id, title, subtitle, icon, r
                   <article className={`message-row${own ? ' message-row--own' : ''}`}>
                     <div className="message-bubble">
                       {message.sender_name && <div className="message-author">{message.sender_name}</div>}
-                      <div className="message-text">{message.text || (message.attachments.length ? 'Вложение' : '')}</div>
+                      {message.text && <div className="message-text">{message.text}</div>}
+                      {!!message.attachments.length && <MessageAttachments attachments={message.attachments} />}
                       <time className="message-time" dateTime={date.toISOString()}>{messageTime(date)}</time>
                     </div>
                   </article>
@@ -149,7 +185,37 @@ export function Conversation({ token, userId, kind, id, title, subtitle, icon, r
       {canWrite && (
         <form className="composer" onSubmit={(event) => { event.preventDefault(); submit() }}>
           {send.isError && <RequestError error={send.error} />}
+          {fileError && <Alert className="request-error" type="error" title={fileError} showIcon />}
+          {!!draftFiles.length && (
+            <ul className="composer-files">
+              {draftFiles.map(({ id, file }) => (
+                <li key={id}>
+                  <span>{file.name}</span>
+                  <Button
+                    type="text"
+                    size="small"
+                    icon={<CloseOutlined aria-hidden="true" />}
+                    aria-label={`Убрать ${file.name}`}
+                    disabled={send.isPending}
+                    onClick={() => setDraftFiles((current) => current.filter((entry) => entry.id !== id))}
+                  />
+                </li>
+              ))}
+            </ul>
+          )}
           <div className="composer-controls">
+            <input ref={filePicker} type="file" multiple hidden onChange={(event) => {
+              addFiles(event.currentTarget.files)
+              event.currentTarget.value = ''
+            }} />
+            <Button
+              type="text"
+              icon={<PaperClipOutlined aria-hidden="true" />}
+              aria-label="Прикрепить файлы"
+              title="Прикрепить файлы"
+              disabled={send.isPending}
+              onClick={() => filePicker.current?.click()}
+            />
             <Input.TextArea
               rows={1}
               autoSize={{ minRows: 1, maxRows: 5 }}
@@ -171,10 +237,13 @@ export function Conversation({ token, userId, kind, id, title, subtitle, icon, r
               icon={<SendOutlined />}
               aria-label="Отправить"
               loading={send.isPending}
-              disabled={!draft.trim()}
+              disabled={!hasDraft}
             />
           </div>
         </form>
+      )}
+      {attachmentsOpen && !denied && (
+        <ConversationAttachments token={token} kind={kind} id={id} onClose={() => setAttachmentsOpen(false)} />
       )}
     </>
   )
