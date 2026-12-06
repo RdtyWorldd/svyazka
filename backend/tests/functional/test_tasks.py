@@ -1,4 +1,4 @@
-from tests.test_projects import _task
+from tests.functional.test_projects import _task
 
 
 def ready(client, users, t, who):
