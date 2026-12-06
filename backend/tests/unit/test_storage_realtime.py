@@ -4,6 +4,7 @@ import pytest
 
 from app import realtime
 from app.config import settings
+from app.errors import NotFound
 from app.storage import FakeStorage
 
 pytestmark = pytest.mark.unit
@@ -13,8 +14,21 @@ def test_fake_storage_put_and_url():
     s = FakeStorage()
     key = s.put("chats/1", "f.txt", b"hello", "text/plain")
     assert key.startswith("chats/1/") and key.endswith("-f.txt")
-    assert s.files[key] == b"hello"
+    assert s.files[key] == (b"hello", "text/plain")
     assert s.url(key).endswith(key)
+
+
+def test_fake_storage_open_returns_stored_bytes():
+    s = FakeStorage()
+    key = s.put("a", "f.txt", b"hello", "text/plain")
+    resp = s.open(key)
+    assert resp.read() == b"hello"
+    assert resp.headers["Content-Type"] == "text/plain"
+
+
+def test_fake_storage_open_missing_key_raises_not_found():
+    with pytest.raises(NotFound):
+        FakeStorage().open("missing")
 
 
 def test_fake_storage_keys_are_unique():
