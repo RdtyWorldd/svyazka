@@ -1,7 +1,7 @@
 # Связка
 
 Корпоративная система взаимодействия команд: личные чаты, проекты с обсуждениями, задачи с подтверждением готовности.
-Спецификация: [docs/svyazka.md](docs/svyazka.md).
+Спецификация: [docs/svyazka.md](docs/svyazka.md). Почта: [docs/mail.md](docs/mail.md).
 
 ## Прототип backend (Python / FastAPI)
 
@@ -17,7 +17,7 @@ backend/app/
   storage.py     MinIO (в тестах — FakeStorage)
   realtime.py    Centrifugo: токены и публикация событий
   attachments.py общий код вложений (5 таблиц)
-  users/ chats/ projects/ tasks/   router.py + service.py
+  users/ chats/ projects/ tasks/ mail/   router.py + service.py
 backend/tests/   pytest
 ```
 
@@ -61,7 +61,7 @@ pytest --cov=app --cov-report=term-missing   # с покрытием
 
 ### Realtime
 
-Сообщения и события пишутся в БД, затем публикуются в Centrifugo в каналы `chat:<id>`, `discussion:<id>`, `task:<id>`.
+Сообщения и события пишутся в БД, затем публикуются в Centrifugo в каналы `chat:<id>`, `discussion:<id>`, `task:<id>`, `mail:<id>` (личный канал почты).
 Клиент: `GET /realtime/token` → подключение; `GET /chats/{id}/token` (и аналоги для `discussions`, `tasks`) → подписка на канал.
 Если Centrifugo недоступен, запрос всё равно успешен — историю можно прочитать по REST.
 
