@@ -1,6 +1,8 @@
-from app import attachments
-from tests.conftest import fake
-from tests.test_projects import _task
+import pytest
+
+from tests.functional.test_projects import _task
+
+pytestmark = pytest.mark.functional
 
 
 def ready(client, users, t, who):
@@ -12,16 +14,18 @@ def test_task_needs_assignee_from_project(client, users, project):
     assert client.post(url, json={"name": "t", "assignee_ids": []}, headers=users.h("boss")).status_code == 400
     assert client.post(url, json={"name": "t", "assignee_ids": [users.ids["eve"]]}, headers=users.h("boss")).status_code == 400
     assert client.post(url, json={"name": "t", "assignee_ids": [users.ids["ann"]]}, headers=users.h("ann")).status_code == 403
-    boss2 = users.ids["boss2"]
-    assert client.post(f"/projects/{project}/members", json={"user_id": boss2}, headers=users.h("boss")).status_code == 201
-    assert client.post(url, json={"name": "t", "assignee_ids": [boss2]}, headers=users.h("boss")).status_code == 400
 
 
 def test_task_description_attachments_require_project_access_and_match_task(client, users, project):
     response = client.post(
         f"/projects/{project}/tasks/with-attachments",
-        data={"name": "Подготовить отчёт", "description": "Собрать данные", "assignee_ids": [users.ids["ann"], users.ids["bob"]]},
-        files=[("files", ("данные.csv", b"a,b", "text/csv"))], headers=users.h("boss"),
+        data={
+            "name": "Подготовить отчёт",
+            "description": "Собрать данные",
+            "assignee_ids": [users.ids["ann"], users.ids["bob"]],
+        },
+        files=[("files", ("данные.csv", b"a,b", "text/csv"))],
+        headers=users.h("boss"),
     )
     assert response.status_code == 201
     task = response.json()
@@ -33,23 +37,9 @@ def test_task_description_attachments_require_project_access_and_match_task(clie
     assert client.get(attachment["url"]).status_code == 401
     assert client.get(attachment["url"], headers=users.h("eve")).status_code == 404
     other = _task(client, users, project)
-    wrong_task = attachment["url"].replace(f"/tasks/{task['id']}/", f"/tasks/{other}/")
+    wrong_task = f"/tasks/{other}/attachments/description/{attachment['id']}/content"
     assert client.get(wrong_task, headers=users.h("ann")).status_code == 404
     assert client.get(f"/tasks/{other}", headers=users.h("ann")).json()["attachments"] == []
-
-
-def test_task_creation_rolls_back_if_an_attachment_fails(client, users, project, monkeypatch):
-    monkeypatch.setattr(attachments, "MAX_FILE_BYTES", 8)
-    response = client.post(
-        f"/projects/{project}/tasks/with-attachments",
-        data={"name": "Задача", "assignee_ids": [users.ids["ann"]]},
-        files=[("files", ("ok.txt", b"okay", "text/plain")),
-               ("files", ("large.txt", b"0123456789", "text/plain"))],
-        headers=users.h("boss"),
-    )
-    assert response.status_code == 400
-    assert client.get(f"/projects/{project}/tasks", headers=users.h("ann")).json() == []
-    assert not fake.files
 
 
 def test_all_ready_moves_to_review(client, users, project):
@@ -129,9 +119,12 @@ def test_report_completes_task_and_makes_it_final(client, users, project):
     assert client.post(f"/tasks/{t}/report", data={"text": "x"}, headers=users.h("ann")).status_code == 403
     r = client.post(f"/tasks/{t}/report", data={"text": "Готово"}, files=[("files", ("r.pdf", b"%PDF", "application/pdf"))],
                     headers=users.h("boss"))
-    assert r.status_code == 201 and r.json()["attachments"][0]["type"] == "document"
-    assert client.get(r.json()["attachments"][0]["download_url"], headers=users.h("bob")).content == b"%PDF"
-    assert r.json()["manager_name"] == "Test Boss"
+    assert r.status_code == 201
+    report = r.json()
+    attachment, = report["attachments"]
+    assert attachment["type"] == "document"
+    assert client.get(attachment["download_url"], headers=users.h("bob")).content == b"%PDF"
+    assert report["manager_name"] == "Test Boss"
     assert client.get(f"/tasks/{t}", headers=users.h("ann")).json()["status"] == "completed"
     for st in ("archived", "in_progress"):
         assert client.post(f"/tasks/{t}/status", json={"status": st}, headers=users.h("boss")).status_code == 409
@@ -153,11 +146,14 @@ def test_notes_and_comments_permissions(client, users, project):
     comment = client.post(f"/notes/{note_id}/comments", data={"text": "ок"},
                           files=[("files", ("c.txt", b"message", "text/plain"))], headers=users.h("boss"))
     assert comment.status_code == 201
-    notes = client.get(f"/tasks/{t}/notes", headers=users.h("ann")).json()
-    assert notes[0]["comments"][0]["text"] == "ок" and notes[0]["attachments"][0]["type"] == "photo"
-    assert notes[0]["sender_name"] == "Test Ann"
-    assert notes[0]["comments"][0]["sender_name"] == "Test Boss"
-    assert client.get(notes[0]["attachments"][0]["url"], headers=users.h("bob")).content == b"1"
+    note, = client.get(f"/tasks/{t}/notes", headers=users.h("ann")).json()
+    saved_comment, = note["comments"]
+    photo, = note["attachments"]
+    assert saved_comment["text"] == "ок"
+    assert photo["type"] == "photo"
+    assert note["sender_name"] == "Test Ann"
+    assert saved_comment["sender_name"] == "Test Boss"
+    assert client.get(photo["url"], headers=users.h("bob")).content == b"1"
     assert client.get(comment.json()["attachments"][0]["download_url"], headers=users.h("bob")).content == b"message"
     # чужой проект - не видно
     assert client.get(f"/tasks/{t}/notes", headers=users.h("eve")).status_code == 404

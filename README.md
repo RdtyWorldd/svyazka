@@ -1,7 +1,7 @@
 # Связка
 
 Корпоративная система взаимодействия команд: личные чаты, проекты с обсуждениями, задачи с подтверждением готовности.
-Спецификация: [docs/svyazka.md](docs/svyazka.md).
+Спецификация: [docs/svyazka.md](docs/svyazka.md). Почта: [docs/mail.md](docs/mail.md).
 
 ## Веб-демо
 
@@ -37,7 +37,7 @@ backend/app/
   storage.py     MinIO (в тестах — FakeStorage)
   realtime.py    Centrifugo: токены и публикация событий
   attachments.py общий код загрузки и скачивания вложений
-  users/ chats/ projects/ tasks/   router.py + service.py
+  users/ chats/ projects/ tasks/ mail/   router.py + service.py
 backend/tests/   pytest
 ```
 
@@ -68,12 +68,20 @@ uvicorn app.main:app --reload
 
 ```bash
 cd backend
-pytest
+pytest                          # все тесты
+pytest -m unit                  # только юнит-тесты (функции и сервисы)
+pytest -m functional            # только сценарии через HTTP API
+pytest --cov=app --cov-report=term-missing   # с покрытием
 ```
+
+- `tests/unit/` — безопасность, вложения, Centrifugo/хранилище (с подменой сети), бизнес-правила сервисов на БД в памяти.
+- `tests/functional/` — запросы к API через `TestClient`: права, видимость, состояния задач, блокировки, сквозной сценарий.
+- Тесты идут на SQLite в памяти с `FakeStorage`; Docker, MinIO и Centrifugo не нужны. Не покрыт только класс `MinioStorage`.
+- CI: `.github/workflows/tests.yml` запускает тесты на каждый pull request.
 
 ### Realtime
 
-Сообщения и события пишутся в БД, затем публикуются в Centrifugo в каналы `chat:<id>`, `discussion:<id>`, `task:<id>`.
+Сообщения и события пишутся в БД, затем публикуются в Centrifugo в каналы `chat:<id>`, `discussion:<id>`, `task:<id>`, `mail:<id>` (личный канал почты).
 Клиент: `GET /realtime/token` → подключение; `GET /chats/{id}/token` (и аналоги для `discussions`, `tasks`) → подписка на канал.
 Если Centrifugo недоступен, запрос всё равно успешен — историю можно прочитать по REST.
 

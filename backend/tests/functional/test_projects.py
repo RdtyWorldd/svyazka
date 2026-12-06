@@ -1,3 +1,8 @@
+import pytest
+
+pytestmark = pytest.mark.functional
+
+
 def _task(client, users, project, assignees=("ann",), name="T"):
     r = client.post(f"/projects/{project}/tasks", json={"name": name, "assignee_ids": [users.ids[a] for a in assignees]},
                     headers=users.h("boss"))

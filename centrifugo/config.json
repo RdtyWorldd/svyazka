@@ -3,6 +3,7 @@
   "namespaces": [
     {"name": "chat"},
     {"name": "discussion"},
-    {"name": "task"}
+    {"name": "task"},
+    {"name": "mail"}
   ]
 }

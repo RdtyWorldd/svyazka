@@ -180,3 +180,50 @@ class TaskNoteCommentAttachment(AttachmentMixin, Base):
 class TaskReportAttachment(AttachmentMixin, Base):
     __tablename__ = "task_report_attachments"
     report_id: Mapped[int] = mapped_column(ForeignKey("task_reports.id"), index=True)
+
+
+# ---------------- почта ----------------
+# Папки личного ящика. «Черновики» и «Избранное» — отдельные выборки, не значения folder.
+INBOX, SENT, ARCHIVE, TRASH = "inbox", "sent", "archive", "trash"
+DRAFT, SENT_STATUS = "draft", "sent"
+
+
+class MailMessage(Base):
+    """Письмо (или черновик). Одно письмо хранится один раз и разделяется между ящиками через MailBox."""
+    __tablename__ = "mail_messages"
+    id: Mapped[int] = mapped_column(primary_key=True)
+    sender_id: Mapped[int] = mapped_column(ForeignKey("users.id"), index=True)
+    subject: Mapped[str] = mapped_column(default="")
+    body: Mapped[str] = mapped_column(default="")
+    status: Mapped[str] = mapped_column(default=DRAFT)                     # draft | sent
+    kind: Mapped[str] = mapped_column(default="new")                       # new | reply | forward
+    thread_id: Mapped[int | None] = mapped_column(default=None, index=True)  # id первого письма цепочки
+    parent_id: Mapped[int | None] = mapped_column(ForeignKey("mail_messages.id"), default=None)
+    has_attachments: Mapped[bool] = mapped_column(default=False)
+    created_at: Mapped[datetime] = mapped_column(default=now)
+    updated_at: Mapped[datetime] = mapped_column(default=now, onupdate=now)
+    sent_at: Mapped[datetime | None] = mapped_column(default=None)
+
+
+class MailRecipient(Base):
+    """Адресаты письма или черновика («Кому»)."""
+    __tablename__ = "mail_recipients"
+    message_id: Mapped[int] = mapped_column(ForeignKey("mail_messages.id"), primary_key=True)
+    user_id: Mapped[int] = mapped_column(ForeignKey("users.id"), primary_key=True)
+
+
+class MailBox(Base):
+    """Состояние письма в личном ящике одного пользователя (папка, прочтение, избранное)."""
+    __tablename__ = "mail_boxes"
+    message_id: Mapped[int] = mapped_column(ForeignKey("mail_messages.id"), primary_key=True)
+    user_id: Mapped[int] = mapped_column(ForeignKey("users.id"), primary_key=True, index=True)
+    folder: Mapped[str] = mapped_column(index=True)                        # inbox | sent | archive | trash
+    trashed_from: Mapped[str | None] = mapped_column(default=None)         # откуда удалили, для восстановления
+    is_read: Mapped[bool] = mapped_column(default=False)
+    is_starred: Mapped[bool] = mapped_column(default=False)
+    received_at: Mapped[datetime] = mapped_column(default=now)
+
+
+class MailAttachment(AttachmentMixin, Base):
+    __tablename__ = "mail_attachments"
+    message_id: Mapped[int] = mapped_column(ForeignKey("mail_messages.id"), index=True)

@@ -68,3 +68,17 @@ def project(client, users):
     r = client.post("/projects", json={"name": "P", "member_ids": [users.ids["ann"], users.ids["bob"]]}, headers=users.h("boss"))
     assert r.status_code == 201
     return r.json()["id"]
+
+
+@pytest.fixture
+def db():
+    """Сессия БД для юнит-тестов сервисов (без HTTP)."""
+    with SessionLocal() as session:
+        yield session
+
+
+def make_user(db, login, role=m.EXECUTOR, status=m.ACTIVE):
+    u = m.User(login=login, password_hash="x", role=role, status=status, first_name=login, last_name="T")
+    db.add(u)
+    db.commit()
+    return u
