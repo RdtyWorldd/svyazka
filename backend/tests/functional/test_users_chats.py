@@ -1,4 +1,8 @@
+import pytest
+
 from app import models as m
+
+pytestmark = pytest.mark.functional
 
 
 def test_login_wrong_password(client, users):

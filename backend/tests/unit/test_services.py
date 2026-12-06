@@ -170,13 +170,17 @@ def test_transition_table():
 
 
 def test_check_assignees(db):
-    boss, execs, p, t = _setup(db)
+    _, execs, p, _ = _setup(db)
     outsider = make_user(db, "out")
+    other_manager = make_user(db, "other_manager", m.MANAGER)
+    projects.add_member(db, p, other_manager.id)
     assert tasks.check_assignees(db, p.id, [execs[1].id, execs[0].id, execs[0].id]) == sorted(e.id for e in execs)
     with pytest.raises(BadRequest):
         tasks.check_assignees(db, p.id, [])
     with pytest.raises(BadRequest):
         tasks.check_assignees(db, p.id, [outsider.id])
+    with pytest.raises(BadRequest, match="не может быть назначен исполнителем"):
+        tasks.check_assignees(db, p.id, [other_manager.id])
     execs[0].status = m.BLOCKED
     with pytest.raises(BadRequest):
         tasks.check_assignees(db, p.id, [execs[0].id])

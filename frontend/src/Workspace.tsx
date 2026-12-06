@@ -9,6 +9,7 @@ import { Link, Navigate, NavLink, useNavigate, useParams, useSearchParams } from
 import { api, refreshInterval, type Chat, type Project, type Topic, type User } from './api'
 import { Conversation } from './Conversation'
 import { initials, listTime, timestamp, userName } from './format'
+import { ProjectTasks } from './ProjectTasks'
 import { ProjectTopicRow } from './ProjectTopicRow'
 import { ArchiveTopicDialog, ChatPicker, ProjectDialog, ProjectMembersDialog, TopicDialog } from './WorkspaceDialogs'
 import { Loading, PersonAvatar, Placeholder, RequestError } from './ui'
@@ -17,6 +18,7 @@ interface WorkspaceProps {
   token: string
   user: User
   onLogout: () => void
+  taskSection?: boolean
 }
 
 const roleTitles = { executor: 'Исполнитель', manager: 'Менеджер', admin: 'Администратор' }
@@ -27,14 +29,15 @@ function parseId(value: string | undefined) {
   return Number.isSafeInteger(id) ? id : null
 }
 
-export function Workspace({ token, user, onLogout }: WorkspaceProps) {
-  const { section, itemId, topicId } = useParams()
+export function Workspace({ token, user, onLogout, taskSection = false }: WorkspaceProps) {
+  const { section, itemId, topicId, taskId } = useParams()
   const item = parseId(itemId)
   const topic = parseId(topicId)
+  const task = parseId(taskId)
   const isMessages = section === 'messages' && !topicId
-  const isProjects = section === 'projects' && user.role !== 'admin'
+  const isProjects = (section === 'projects' || taskSection) && user.role !== 'admin'
 
-  if ((!isMessages && !isProjects) || (itemId && !item) || (topicId && !topic)) {
+  if ((!isMessages && !isProjects) || (itemId && !item) || (topicId && !topic) || (taskId && !task)) {
     return <Navigate to="/messages" replace />
   }
 
@@ -55,9 +58,11 @@ export function Workspace({ token, user, onLogout }: WorkspaceProps) {
           <Button type="text" className="logout-button" icon={<LogoutOutlined />} aria-label="Выйти" onClick={onLogout} />
         </div>
       </nav>
-      {isMessages
-        ? <ChatsWorkspace chatId={item} token={token} user={user} />
-        : <ProjectsWorkspace key={item ?? 'projects'} projectId={item} topicId={topic} token={token} user={user} />}
+      {isMessages && <ChatsWorkspace chatId={item} token={token} user={user} />}
+      {taskSection && item && <ProjectTasks key={item} projectId={item} taskId={task} token={token} user={user} />}
+      {isProjects && !taskSection && (
+        <ProjectsWorkspace key={item ?? 'projects'} projectId={item} topicId={topic} token={token} user={user} />
+      )}
     </div>
   )
 }
@@ -221,10 +226,10 @@ function ProjectsWorkspace({ projectId, topicId, token, user }: PaneProps & { pr
             <>
               {inArchive ? <h2 className="topic-archive-heading">Архив</h2> : (
                 <>
-                  <button type="button" className="directory-row directory-row--tasks" disabled title="В следующих версиях">
+                  <Link to={`${projectPath}/tasks`} className="directory-row directory-row--tasks">
                     <span className="topic-icon" aria-hidden="true"><ProjectOutlined /></span>
                     <span className="row-title">Задачи</span>
-                  </button>
+                  </Link>
                   {Boolean(archiveTopics?.length) && (
                     <Link className="directory-row" to={archivePath}>
                       <span className="topic-icon" aria-hidden="true"><FolderOutlined /></span>

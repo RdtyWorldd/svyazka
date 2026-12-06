@@ -1,4 +1,4 @@
-"""Общая работа с вложениями: пять таблиц, один код."""
+"""Общая работа с вложениями."""
 from urllib.parse import quote
 
 from fastapi import UploadFile
@@ -20,14 +20,17 @@ def kind_of(content_type: str | None) -> str:
     return "document"
 
 
-def add_attachments(db: Session, storage, model, fk: dict, folder: str, files: list[UploadFile], extra: dict | None = None):
+def add_attachments(db: Session, storage, model, fk: dict, folder: str, files: list[UploadFile],
+                    extra: dict | None = None, *, uploaded_keys: list[str] | None = None):
     """Загружает файлы в хранилище и создаёт строки модели вложений. Коммит делает вызывающий."""
     for f in files:
-        data = f.file.read()
+        data = f.file.read(MAX_FILE_BYTES + 1)
         if len(data) > MAX_FILE_BYTES:
             raise BadRequest(f"Файл {f.filename} больше 20 МБ")
         name = f.filename or "file"
         key = storage.put(folder, name, data, f.content_type or "application/octet-stream")
+        if uploaded_keys is not None:
+            uploaded_keys.append(key)
         db.add(model(type=kind_of(f.content_type), file_name=name, object_key=key, **fk, **(extra or {})))
 
 
