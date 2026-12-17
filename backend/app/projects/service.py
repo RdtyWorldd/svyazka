@@ -1,7 +1,7 @@
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from app import models as m
+from app import models as m, notifications as notices
 from app.attachments import add_attachments, attachment_out, attachments_by
 from app.errors import BadRequest, Conflict, Forbidden, NotFound
 
@@ -81,6 +81,7 @@ def create_project(db: Session, manager: m.User, name: str, user_ids: list[int])
     db.flush()
     for uid in set(user_ids):
         add_member_row(db, p, uid)
+    notices.project_event(db, p, "Вас добавили в проект", actor=manager.id)
     db.commit()
     return p
 
@@ -105,7 +106,10 @@ def list_projects(db: Session, user: m.User) -> list[dict]:
 
 def add_member(db: Session, p: m.Project, user_id: int):
     require_active(p)
+    existing = db.get(m.ProjectMember, (p.id, user_id))
     add_member_row(db, p, user_id)
+    if not existing:
+        notices.project_event(db, p, "Вас добавили в проект", {user_id}, p.manager_id)
     db.commit()
 
 
@@ -130,12 +134,15 @@ def remove_member(db: Session, p: m.Project, user_id: int):
         if t.status == m.IN_REVIEW:
             t.status = m.IN_PROGRESS
     db.delete(db.get(m.ProjectMember, (p.id, user_id)))
+    if user_id != p.manager_id:
+        notices.revoke_project(db, p, user_id)
     db.commit()
 
 
 def archive_project(db: Session, p: m.Project):
     require_active(p)
     p.status = m.P_ARCHIVED
+    notices.project_event(db, p, "Проект в архиве", actor=p.manager_id)
     db.commit()
 
 
@@ -144,7 +151,12 @@ def assign_manager(db: Session, p: m.Project, manager_id: int):
     user = db.get(m.User, manager_id)
     if not user or user.role != m.MANAGER or user.status != m.ACTIVE:
         raise BadRequest("Руководителем может быть только активный менеджер проектов")
+    previous = p.manager_id
     p.manager_id = manager_id
+    if previous != manager_id:
+        if previous and not db.get(m.ProjectMember, (p.id, previous)):
+            notices.revoke_project(db, p, previous)
+        notices.project_event(db, p, "Вы назначены руководителем", {manager_id})
     db.commit()
 
 
@@ -165,6 +177,8 @@ def create_discussion(db: Session, a: Access, name: str) -> m.Discussion:
         raise Conflict("Обсуждение с таким названием уже есть")
     d = m.Discussion(project_id=a.project.id, name=name)
     db.add(d)
+    db.flush()
+    notices.topic(db, a.project, d)
     db.commit()
     return d
 
@@ -176,6 +190,7 @@ def discussion_out(d: m.Discussion) -> dict:
 def archive_discussion(db: Session, d: m.Discussion, a: Access):
     require_manager(a)
     d.status = m.P_ARCHIVED
+    notices.topic(db, a.project, d)
     db.commit()
 
 
@@ -189,6 +204,7 @@ def send_discussion_message(db: Session, storage, user: m.User, d: m.Discussion,
     db.add(msg)
     db.flush()
     add_attachments(db, storage, m.DiscussionMessageAttachment, {"discussion_message_id": msg.id}, f"discussions/{d.id}", files)
+    notices.topic(db, a.project, d, user, msg)
     db.commit()
     return discussion_messages_out(db, storage, d.id, [msg])[0]
 

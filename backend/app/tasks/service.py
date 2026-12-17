@@ -4,7 +4,7 @@ from datetime import datetime, timezone
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from app import models as m
+from app import models as m, notifications as notices
 from app.attachments import add_attachments, attachments_by
 from app.errors import BadRequest, Conflict, Forbidden, NotFound
 from app.projects.service import Access, get_access, project_person_out, require_active, require_manager, require_participant
@@ -122,6 +122,7 @@ def create_task(db: Session, a: Access, name: str, description: str, user_ids: l
     db.add(t)
     db.flush()
     db.add_all(m.TaskAssignee(task_id=t.id, user_id=uid) for uid in ids)
+    notices.task_event(db, t, a.project.manager_id, "Вам назначена задача", ids)
     commit_with_attachments(db, storage, t.id, "description", m.TaskAttachment, {"task_id": t.id}, files)
     return t
 
@@ -143,6 +144,9 @@ def set_assignees(db: Session, t: m.Task, a: Access, user_ids: list[int]):
     if set(ids) != set(current):
         for row in current.values():
             row.ready_at = None      # состав изменился — подтверждения сбрасываются
+        notices.task_event(db, t, a.project.manager_id, "Вам назначена задача", set(ids) - current.keys())
+        notices.task_event(db, t, a.project.manager_id, "Назначение снято", current.keys() - set(ids))
+        notices.task_event(db, t, a.project.manager_id, "Изменены исполнители", current.keys() & set(ids))
     db.commit()
 
 
@@ -159,6 +163,9 @@ def set_ready(db: Session, t: m.Task, a: Access, user: m.User, ready: bool):
     # последнее подтверждение и переход на проверку — в одной транзакции
     if rows and all(r.ready_at for r in rows):
         t.status = m.IN_REVIEW
+    title = "Задача на проверке" if t.status == m.IN_REVIEW else (
+        "Готовность подтверждена" if ready else "Подтверждение отозвано")
+    notices.task_event(db, t, user.id, f"{user.first_name} {user.last_name} · {title}")
     db.commit()
 
 
@@ -171,6 +178,8 @@ def change_status(db: Session, t: m.Task, a: Access, new_status: str):
         for r in assignee_rows(db, t.id):
             r.ready_at = None        # возврат на доработку сбрасывает подтверждения
     t.status = new_status
+    title = {m.IN_PROGRESS: "Задача в работе", m.PAUSED: "Задача приостановлена", m.ARCHIVED: "Задача в архиве"}
+    notices.task_event(db, t, a.project.manager_id, title[new_status])
     db.commit()
 
 
@@ -185,6 +194,7 @@ def complete_task(db: Session, storage, t: m.Task, a: Access, user: m.User, text
     db.add(report)
     db.flush()
     t.status = m.COMPLETED
+    notices.task_event(db, t, user.id, "Задача принята")
     commit_with_attachments(db, storage, t.id, "report", m.TaskReportAttachment, {"report_id": report.id}, files)
     return report_out(db, storage, report)
 
@@ -219,6 +229,7 @@ def add_note(db: Session, storage, t: m.Task, a: Access, user: m.User, text: str
     n = m.TaskNote(task_id=t.id, sender_id=user.id, text=text)
     db.add(n)
     db.flush()
+    notices.task_event(db, t, user.id, f"{user.first_name} {user.last_name} · Новое замечание")
     commit_with_attachments(db, storage, t.id, "notes", m.TaskNoteAttachment, {"note_id": n.id}, files)
     return notes_out(db, storage, t.id, [n])[0]
 
@@ -235,6 +246,7 @@ def add_comment(db: Session, storage, user: m.User, note_id: int, text: str, fil
     db.add(c)
     db.flush()
     n.has_comments = True
+    notices.task_event(db, t, user.id, f"{user.first_name} {user.last_name} · Новый комментарий")
     commit_with_attachments(db, storage, t.id, "comments", m.TaskNoteCommentAttachment, {"comment_id": c.id}, files)
     return comments_out(db, storage, t.id, [c])[0], t.id
 

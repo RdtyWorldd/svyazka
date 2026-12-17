@@ -3,7 +3,7 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { Button, Form, Input, Modal, Popconfirm, Select } from 'antd'
 import { useState } from 'react'
 
-import { api, ApiError, refreshInterval, type Project, type ProjectPerson, type ProjectRoster, type Topic, type User } from './api'
+import { api, ApiError, type Project, type ProjectPerson, type ProjectRoster, type Topic, type User } from './api'
 import { userName } from './format'
 import { Loading, PersonAvatar, Placeholder, RequestError } from './ui'
 
@@ -129,7 +129,6 @@ export function ProjectMembersDialog({ token, project, canManage, onClose }: Dia
   const roster = useQuery({
     queryKey,
     queryFn: ({ signal }) => api<ProjectRoster>(path, { token, signal }),
-    refetchInterval: refreshInterval,
   })
   const people = useQuery({
     queryKey: ['contacts'],

@@ -4,7 +4,7 @@ from datetime import date, datetime, time, timezone
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
-from app import models as m
+from app import models as m, notifications as notices
 from app.attachments import add_attachments, attachments_by
 from app.errors import BadRequest, Conflict, NotFound
 
@@ -79,6 +79,7 @@ def deliver(db: Session, msg: m.MailMessage, to_ids: list[int]) -> list[int]:
         msg.thread_id = msg.id
     db.add(m.MailBox(message_id=msg.id, user_id=msg.sender_id, folder=m.SENT, is_read=True, received_at=t))
     db.add_all(m.MailBox(message_id=msg.id, user_id=u, folder=m.INBOX, is_read=False, received_at=t) for u in to_ids)
+    notices.signal(db, {*to_ids, msg.sender_id}, "mail")
     db.commit()
     return to_ids
 
@@ -153,6 +154,7 @@ def save_draft(db: Session, storage, user: m.User, draft: m.MailMessage | None, 
     add_attachments(db, storage, m.MailAttachment, {"message_id": draft.id}, f"mail/{draft.id}", files)
     db.flush()
     draft.has_attachments = db.scalar(select(func.count()).select_from(m.MailAttachment).where(m.MailAttachment.message_id == draft.id)) > 0
+    notices.signal(db, {user.id}, "mail")
     db.commit()
     return draft
 
@@ -162,6 +164,7 @@ def delete_draft(db: Session, draft: m.MailMessage):
         for row in db.scalars(select(model).where(model.message_id == draft.id)):
             db.delete(row)
     db.delete(draft)
+    notices.signal(db, {draft.sender_id}, "mail")
     db.commit()
 
 
@@ -178,6 +181,7 @@ def open_message(db: Session, storage, user: m.User, message_id: int) -> dict:
     box, msg = get_box(db, user, message_id)
     if not box.is_read:
         box.is_read = True              # меняется только статус этого пользователя
+        notices.signal(db, {user.id}, "mail")
         db.commit()
     return detail_out(db, storage, box, msg)
 
@@ -187,6 +191,7 @@ def mark_unread(db: Session, user: m.User, message_id: int):
     if msg.sender_id == user.id:
         raise Conflict("Отправленные письма всегда считаются прочитанными")
     box.is_read = False
+    notices.signal(db, {user.id}, "mail")
     db.commit()
 
 
@@ -195,6 +200,7 @@ def archive(db: Session, user: m.User, message_id: int):
     if box.folder not in (m.INBOX, m.SENT):
         raise Conflict("В архив можно перенести письмо из «Входящих» или «Отправленных»")
     box.folder = m.ARCHIVE
+    notices.signal(db, {user.id}, "mail")
     db.commit()
 
 
@@ -203,6 +209,7 @@ def unarchive(db: Session, user: m.User, message_id: int):
     if box.folder != m.ARCHIVE:
         raise Conflict("Письмо не в архиве")
     box.folder = m.SENT if msg.sender_id == user.id else m.INBOX      # исходная папка определяется ролью
+    notices.signal(db, {user.id}, "mail")
     db.commit()
 
 
@@ -211,6 +218,7 @@ def trash(db: Session, user: m.User, message_id: int):
     if box.folder == m.TRASH:
         raise Conflict("Письмо уже в корзине")
     box.trashed_from, box.folder = box.folder, m.TRASH
+    notices.signal(db, {user.id}, "mail")
     db.commit()
 
 
@@ -219,12 +227,14 @@ def restore(db: Session, user: m.User, message_id: int):
     if box.folder != m.TRASH:
         raise Conflict("Письмо не в корзине")
     box.folder, box.trashed_from = box.trashed_from or m.INBOX, None
+    notices.signal(db, {user.id}, "mail")
     db.commit()
 
 
 def set_star(db: Session, user: m.User, message_id: int, starred: bool):
     box, _ = get_box(db, user, message_id)
     box.is_starred = starred           # папка не меняется
+    notices.signal(db, {user.id}, "mail")
     db.commit()
 
 

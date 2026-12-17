@@ -36,3 +36,20 @@ def publish(channel: str, data: dict) -> None:
         )
     except httpx.HTTPError as e:
         log.warning("Centrifugo недоступен: %s", e)
+
+
+def broadcast(users: set[int], event: str) -> None:
+    """В личные каналы уходит только сигнал перечитать данные с проверкой доступа."""
+    if not users or not settings.centrifugo_url:
+        return
+    try:
+        response = httpx.post(
+            f"{settings.centrifugo_url}/api/broadcast",
+            json={"channels": [f"user:{uid}" for uid in users], "data": {"event": event}},
+            headers={"X-API-Key": settings.centrifugo_api_key}, timeout=2,
+        )
+        response.raise_for_status()
+        if response.json().get("error"):
+            log.warning("Centrifugo отклонил рассылку %s", event)
+    except (httpx.HTTPError, ValueError) as exc:
+        log.warning("Ошибка рассылки Centrifugo: %s", exc)

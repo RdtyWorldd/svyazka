@@ -1,3 +1,4 @@
+import { NotificationProvider } from './Notifications'
 import { LinkOutlined } from '@ant-design/icons'
 import { QueryClient, useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { Button, Form, Input } from 'antd'
@@ -54,11 +55,11 @@ export function App() {
     queryFn: ({ signal }) => api<User>('/me', { token: token ?? undefined, signal }),
     enabled: Boolean(token),
     staleTime: 30_000,
-    refetchInterval: 30_000,
   })
 
   function signOut() {
     sessionStorage.removeItem(sessionKey)
+    sessionStorage.removeItem('svyazka.notificationsOpen')
     setToken(null)
     cache.clear()
     navigate('/login', { replace: true })
@@ -95,13 +96,15 @@ export function App() {
   if (!profile.data) return <Loading />
 
   return (
-    <Suspense fallback={<Loading />}>
-      <Routes>
-        <Route path="/login" element={<Navigate to="/messages" replace />} />
-        <Route path="/projects/:itemId/tasks/:taskId?" element={<Workspace token={token} user={profile.data} onLogout={signOut} taskSection />} />
-        <Route path="/:section/:itemId?/:topicId?" element={<Workspace token={token} user={profile.data} onLogout={signOut} />} />
-        <Route path="*" element={<Navigate to="/messages" replace />} />
-      </Routes>
-    </Suspense>
+    <NotificationProvider token={token} userId={profile.data.id}>
+      <Suspense fallback={<Loading />}>
+        <Routes>
+          <Route path="/login" element={<Navigate to="/messages" replace />} />
+          <Route path="/projects/:itemId/tasks/:taskId?" element={<Workspace token={token} user={profile.data} onLogout={signOut} taskSection />} />
+          <Route path="/:section/:itemId?/:topicId?" element={<Workspace token={token} user={profile.data} onLogout={signOut} />} />
+          <Route path="*" element={<Navigate to="/messages" replace />} />
+        </Routes>
+      </Suspense>
+    </NotificationProvider>
   )
 }

@@ -1,10 +1,11 @@
+import { Counter } from './Notifications'
 import { ArrowLeftOutlined, PlusOutlined, ProjectOutlined } from '@ant-design/icons'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { Button, Segmented } from 'antd'
 import { useState } from 'react'
 import { Link, NavLink, useNavigate, useSearchParams } from 'react-router'
 
-import { api, ApiError, refreshInterval, type Project, type Task, type TaskDetail, type User } from './api'
+import { api, ApiError, type Project, type Task, type TaskDetail, type User } from './api'
 import { TaskDetails, TaskStatusBadge } from './TaskDetails'
 import { CreateTaskDialog } from './TaskForms'
 import { Loading, Placeholder, RequestError } from './ui'
@@ -37,7 +38,6 @@ export function ProjectTasks({ projectId, taskId, token, user }: {
   const projects = useQuery({
     queryKey: ['projects'],
     queryFn: ({ signal }) => api<Project[]>('/projects', { token, signal }),
-    refetchInterval: refreshInterval,
   })
   const projectDenied = projects.error instanceof ApiError && [401, 403, 404].includes(projects.error.status)
   const project = projectDenied ? undefined : projects.data?.find(({ id }) => id === projectId)
@@ -45,7 +45,6 @@ export function ProjectTasks({ projectId, taskId, token, user }: {
     queryKey: listKey,
     queryFn: ({ signal }) => api<Task[]>(`/projects/${projectId}/tasks`, { token, signal }),
     enabled: Boolean(project),
-    refetchInterval: refreshInterval,
   })
   const details = useQuery({
     queryKey: detailKey,
@@ -55,7 +54,6 @@ export function ProjectTasks({ projectId, taskId, token, user }: {
       return task
     },
     enabled: Boolean(project && taskId),
-    refetchInterval: refreshInterval,
   })
   const listDenied = tasks.error instanceof ApiError && [401, 403, 404].includes(tasks.error.status)
   const detailDenied = details.error instanceof ApiError && [401, 403, 404].includes(details.error.status)
@@ -117,7 +115,7 @@ export function ProjectTasks({ projectId, taskId, token, user }: {
             <NavLink key={task.id} className="directory-row task-list-row" to={`${listPath}/${task.id}${query}`} end>
               <span className="row-title">{task.name}</span>
               <span className="task-list-meta">
-                <span>#{task.id}</span>
+                <Counter scope={`task:${task.id}`} /><span>#{task.id}</span>
                 <TaskStatusBadge status={task.status} />
                 {assignedToMe(task) && <span>Вы исполнитель</span>}
               </span>

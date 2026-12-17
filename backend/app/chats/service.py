@@ -1,7 +1,7 @@
 from sqlalchemy import case, or_, select
 from sqlalchemy.orm import Session
 
-from app import models as m
+from app import models as m, notifications as notices
 from app.attachments import add_attachments, attachment_out, attachments_by
 from app.errors import BadRequest, Forbidden, NotFound
 
@@ -16,6 +16,7 @@ def get_or_create_chat(db: Session, me: m.User, other_id: int) -> m.Chat:
     if not chat:
         chat = m.Chat(user_1_id=a, user_2_id=b)
         db.add(chat)
+        notices.signal(db, {a, b}, "chats")
         db.commit()
     return chat
 
@@ -67,6 +68,8 @@ def send_message(db: Session, storage, me: m.User, chat: m.Chat, text: str, file
     db.add(msg)
     db.flush()
     add_attachments(db, storage, m.MessageAttachment, {"message_id": msg.id, "chat_id": chat.id}, f"chats/{chat.id}", files)
+    notices.record(db, {me.id, peer_id}, me.id, f"chat:{chat.id}",
+                   f"Сообщение · {me.first_name} {me.last_name}", f"/messages/{chat.id}", message_id=msg.id)
     db.commit()
     return message_out(db, storage, chat.id, [msg])[0]
 

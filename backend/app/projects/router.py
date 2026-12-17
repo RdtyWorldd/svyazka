@@ -123,7 +123,7 @@ def send_discussion_message(discussion_id: int, text: str = Form(""), files: lis
                             db: Session = Depends(get_db), me: m.User = Depends(current_user), storage=Depends(get_storage)):
     d, a = service.get_discussion(db, me, discussion_id)
     msg = service.send_discussion_message(db, storage, me, d, a, text, files)
-    realtime.publish(f"discussion:{discussion_id}", msg)
+    realtime.publish(f"discussion:{discussion_id}", {"event": "message"})
     return msg
 
 

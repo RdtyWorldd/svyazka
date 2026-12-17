@@ -82,7 +82,7 @@ def set_assignees(task_id: int, body: AssigneesIn, db: Session = Depends(get_db)
 def confirm_ready(task_id: int, db: Session = Depends(get_db), me: m.User = Depends(current_user)):
     t, a = service.get_task(db, me, task_id, for_update=True)
     service.set_ready(db, t, a, me, True)
-    realtime.publish(f"task:{t.id}", {"event": "status", "status": t.status})
+    realtime.publish(f"task:{t.id}", {"event": "status"})
     return service.task_out(db, t)
 
 
@@ -90,7 +90,7 @@ def confirm_ready(task_id: int, db: Session = Depends(get_db), me: m.User = Depe
 def revoke_ready(task_id: int, db: Session = Depends(get_db), me: m.User = Depends(current_user)):
     t, a = service.get_task(db, me, task_id, for_update=True)
     service.set_ready(db, t, a, me, False)
-    realtime.publish(f"task:{t.id}", {"event": "status", "status": t.status})
+    realtime.publish(f"task:{t.id}", {"event": "status"})
     return service.task_out(db, t)
 
 
@@ -98,7 +98,7 @@ def revoke_ready(task_id: int, db: Session = Depends(get_db), me: m.User = Depen
 def change_status(task_id: int, body: StatusIn, db: Session = Depends(get_db), me: m.User = Depends(current_user)):
     t, a = service.get_task(db, me, task_id, for_update=True)
     service.change_status(db, t, a, body.status)
-    realtime.publish(f"task:{t.id}", {"event": "status", "status": t.status})
+    realtime.publish(f"task:{t.id}", {"event": "status"})
     return service.task_out(db, t)
 
 
@@ -107,7 +107,7 @@ def complete(task_id: int, text: str = Form(""), files: list[UploadFile] = File(
              db: Session = Depends(get_db), me: m.User = Depends(current_user), storage=Depends(get_storage)):
     t, a = service.get_task(db, me, task_id, for_update=True)
     report = service.complete_task(db, storage, t, a, me, text, files)
-    realtime.publish(f"task:{t.id}", {"event": "status", "status": t.status})
+    realtime.publish(f"task:{t.id}", {"event": "status"})
     return report
 
 
@@ -128,7 +128,7 @@ def add_note(task_id: int, text: str = Form(""), files: list[UploadFile] = File(
              db: Session = Depends(get_db), me: m.User = Depends(current_user), storage=Depends(get_storage)):
     t, a = service.get_task(db, me, task_id, for_update=True)
     note = service.add_note(db, storage, t, a, me, text, files)
-    realtime.publish(f"task:{t.id}", {"event": "note", "note": note})
+    realtime.publish(f"task:{t.id}", {"event": "note"})
     return note
 
 
@@ -136,7 +136,7 @@ def add_note(task_id: int, text: str = Form(""), files: list[UploadFile] = File(
 def add_comment(note_id: int, text: str = Form(""), files: list[UploadFile] = File(default=[]),
                 db: Session = Depends(get_db), me: m.User = Depends(current_user), storage=Depends(get_storage)):
     comment, task_id = service.add_comment(db, storage, me, note_id, text, files)
-    realtime.publish(f"task:{task_id}", {"event": "comment", "comment": comment})
+    realtime.publish(f"task:{task_id}", {"event": "comment"})
     return comment
 
 

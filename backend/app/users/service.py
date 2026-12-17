@@ -3,7 +3,7 @@ from datetime import datetime, timezone
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from app import models as m
+from app import models as m, notifications as notices
 from app.errors import BadRequest, Conflict, NotFound
 from app.security import create_access_token, hash_password, verify_password
 
@@ -33,6 +33,7 @@ def create_user(db: Session, data: dict) -> m.User:
     password = data.pop("password")
     user = m.User(password_hash=hash_password(password), **data)
     db.add(user)
+    notices.signal(db, db.scalars(select(m.User.id)), "contacts")
     db.commit()
     return user
 
@@ -54,6 +55,9 @@ def block_user(db: Session, user_id: int) -> m.User:
     if user.role == m.MANAGER:
         for p in db.scalars(select(m.Project).where(m.Project.manager_id == user.id, m.Project.status == m.P_ACTIVE)):
             p.manager_id = None
+            if not db.get(m.ProjectMember, (p.id, user.id)):
+                notices.revoke_project(db, p, user.id)
+    notices.signal(db, db.scalars(select(m.User.id)), "accounts")
     # Назначения исполнителя не меняются: менеджер решает сам
     db.commit()
     return user
@@ -63,6 +67,7 @@ def unblock_user(db: Session, user_id: int) -> m.User:
     user = get_user(db, user_id)
     user.status = m.ACTIVE
     user.blocked_at = None
+    notices.signal(db, db.scalars(select(m.User.id)), "accounts")
     db.commit()
     return user
 

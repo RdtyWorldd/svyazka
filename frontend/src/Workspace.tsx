@@ -1,3 +1,4 @@
+import { Counter, Mute, NotificationCenter, useViewed } from './Notifications'
 import {
   ArrowLeftOutlined, FolderOutlined, InfoCircleOutlined, LinkOutlined, LogoutOutlined, MessageOutlined, PlusOutlined, ProjectOutlined,
 } from '@ant-design/icons'
@@ -6,7 +7,7 @@ import { Button, Tooltip } from 'antd'
 import { useState } from 'react'
 import { Link, Navigate, NavLink, useNavigate, useParams, useSearchParams } from 'react-router'
 
-import { api, refreshInterval, type Chat, type Project, type Topic, type User } from './api'
+import { api, type Chat, type Project, type Topic, type User } from './api'
 import { MailLink, MailWorkspace } from './Mail'
 import { Conversation } from './Conversation'
 import { initials, listTime, timestamp, userName } from './format'
@@ -48,11 +49,12 @@ export function Workspace({ token, user, onLogout, taskSection = false }: Worksp
       <nav className="rail" aria-label="Разделы">
         <Link to="/messages" className="brand-mark" aria-label="Связка"><LinkOutlined /></Link>
         <div className="rail-links">
-          <NavLink to="/messages" className="rail-link"><MessageOutlined aria-hidden="true" /><span>Сообщения</span></NavLink>
+          <NavLink to="/messages" className="rail-link"><Counter scope="chats"><MessageOutlined aria-hidden="true" /></Counter><span>Сообщения</span></NavLink>
           <MailLink token={token} />
-          {user.role !== 'admin' && <NavLink to="/projects" className="rail-link"><FolderOutlined aria-hidden="true" /><span>Проекты</span></NavLink>}
+          {user.role !== 'admin' && <NavLink to="/projects" className="rail-link"><Counter scope="projects"><FolderOutlined aria-hidden="true" /></Counter><span>Проекты</span></NavLink>}
         </div>
         <div className="rail-account">
+          <NotificationCenter />
           <Tooltip title={`${userName(user)} · ${roleTitles[user.role]}`}>
             <div className="rail-user" aria-label={`${userName(user)} · ${roleTitles[user.role]}`}>
               <PersonAvatar id={user.id} name={userName(user)} size={34} />
@@ -80,7 +82,6 @@ function ChatsWorkspace({ chatId, token, user }: PaneProps & { chatId: number | 
   const chats = useQuery({
     queryKey: ['chats'],
     queryFn: ({ signal }) => api<Chat[]>('/chats', { token, signal }),
-    refetchInterval: refreshInterval,
   })
   const selected = chats.data?.find((chat) => chat.id === chatId)
 
@@ -105,6 +106,7 @@ function ChatsWorkspace({ chatId, token, user }: PaneProps & { chatId: number | 
                   {chat.last_message?.text || (chat.last_message?.has_attachments ? 'Вложение' : 'Сообщений пока нет')}
                 </span>
               </span>
+              <Counter scope={`chat:${chat.id}`} />
               {chat.last_message && (
                 <time className="row-time" dateTime={timestamp(chat.last_message.created_at).toISOString()}>
                   {listTime(chat.last_message.created_at)}
@@ -161,7 +163,6 @@ function ProjectsWorkspace({ projectId, topicId, token, user }: PaneProps & { pr
   const projects = useQuery({
     queryKey: ['projects'],
     queryFn: ({ signal }) => api<Project[]>('/projects', { token, signal }),
-    refetchInterval: refreshInterval,
   })
   const project = projects.data?.find((item) => item.id === projectId)
   const topicsKey = ['topics', projectId]
@@ -169,7 +170,6 @@ function ProjectsWorkspace({ projectId, topicId, token, user }: PaneProps & { pr
     queryKey: topicsKey,
     queryFn: ({ signal }) => api<Topic[]>(`/projects/${projectId}/discussions`, { token, signal }),
     enabled: Boolean(project),
-    refetchInterval: refreshInterval,
   })
   const projectPath = project ? `/projects/${project.id}` : '/projects'
   const archiveTopics = topics.data?.filter(({ status }) => status === 'archived')
@@ -177,6 +177,7 @@ function ProjectsWorkspace({ projectId, topicId, token, user }: PaneProps & { pr
   const listedTopics = inArchive ? archiveTopics : topics.data?.filter(({ status }) => status === 'active')
   const selected = project && topics.data?.find((item) => item.id === topicId && (!inArchive || item.status === 'archived'))
   const projectUnavailable = Boolean(projectId && !project && projects.data)
+  useViewed(project ? 'project:' + project.id : undefined)
   const archivePath = `${projectPath}?archive=1`
   const topicListPath = inArchive ? archivePath : projectPath
   const canCreateProject = user.role === 'manager' && !projectId
@@ -200,6 +201,7 @@ function ProjectsWorkspace({ projectId, topicId, token, user }: PaneProps & { pr
               </button>
             ) : 'Проекты'}
           </h1>
+          {project && <Mute scope={`project:${project.id}`} />}
           {canCreateProject && <Button type="primary" icon={<PlusOutlined aria-hidden="true" />} onClick={() => setProjectDialogOpen(true)}>Новый проект</Button>}
           {canManageProject && !inArchive && (
             <Button
@@ -224,6 +226,7 @@ function ProjectsWorkspace({ projectId, topicId, token, user }: PaneProps & { pr
                 <span className="row-title">{item.name}</span>
                 {item.status === 'archived' && <span className="row-detail">Архив</span>}
               </span>
+              <Counter scope={`project:${item.id}`} />
             </Link>
           ))}
           {project && (
@@ -232,12 +235,12 @@ function ProjectsWorkspace({ projectId, topicId, token, user }: PaneProps & { pr
                 <>
                   <Link to={`${projectPath}/tasks`} className="directory-row directory-row--tasks">
                     <span className="topic-icon" aria-hidden="true"><ProjectOutlined /></span>
-                    <span className="row-title">Задачи</span>
+                    <span className="row-title">Задачи</span><Counter scope={`tasks:${project.id}`} />
                   </Link>
                   {Boolean(archiveTopics?.length) && (
                     <Link className="directory-row" to={archivePath}>
                       <span className="topic-icon" aria-hidden="true"><FolderOutlined /></span>
-                      <span className="row-title">Архив</span>
+                      <span className="row-title">Архив</span><Counter scope={`archive:${project.id}`} />
                     </Link>
                   )}
                 </>
@@ -248,6 +251,7 @@ function ProjectsWorkspace({ projectId, topicId, token, user }: PaneProps & { pr
               {listedTopics?.map((item) => (
                 <ProjectTopicRow
                   key={item.id}
+                  topicId={item.id}
                   name={item.name}
                   to={`${projectPath}/${item.id}${inArchive ? '?archive=1' : ''}`}
                   onArchive={canManageProject && !inArchive ? () => setTopicToArchive(item) : undefined}

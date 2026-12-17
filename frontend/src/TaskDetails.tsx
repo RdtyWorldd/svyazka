@@ -1,3 +1,4 @@
+import { Mute, useViewed } from './Notifications'
 import { ArrowLeftOutlined, CheckOutlined, EditOutlined, FolderOutlined, PauseOutlined, PlayCircleOutlined } from '@ant-design/icons'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { Button, Popconfirm } from 'antd'
@@ -38,6 +39,7 @@ export function TaskDetails({ task, project, token, user, backPath, onTaskChange
   const [editingAssignees, setEditingAssignees] = useState(false)
   const [writingReport, setWritingReport] = useState(false)
   const cache = useQueryClient()
+  useViewed(`task:${task.id}`)
   const taskPath = `/tasks/${task.id}`
   const reportKey = ['task-report', task.id]
   const report = useQuery({
@@ -82,6 +84,7 @@ export function TaskDetails({ task, project, token, user, backPath, onTaskChange
         <div className="task-title"><h2>{task.name}</h2><span>#{task.id}</span></div>
         <div className="task-header-state" aria-live="polite">
           <TaskStatusBadge status={task.status} />
+          <Mute scope={`task:${task.id}`} />
           {project.status === 'archived' && <span className="task-muted">Проект в архиве</span>}
         </div>
       </header>

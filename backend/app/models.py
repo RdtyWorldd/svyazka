@@ -227,3 +227,42 @@ class MailBox(Base):
 class MailAttachment(AttachmentMixin, Base):
     __tablename__ = "mail_attachments"
     message_id: Mapped[int] = mapped_column(ForeignKey("mail_messages.id"), index=True)
+
+
+class Notification(Base):
+    """Системное событие или отметка ещё не просмотренного сообщения."""
+    __tablename__ = "notifications"
+    __table_args__ = {"sqlite_autoincrement": True}
+    id: Mapped[int] = mapped_column(primary_key=True)
+    user_id: Mapped[int] = mapped_column(ForeignKey("users.id"), index=True)
+    scope: Mapped[str] = mapped_column(index=True)
+    project_id: Mapped[int | None] = mapped_column(default=None)
+    message_id: Mapped[int | None] = mapped_column(default=None)
+    title: Mapped[str]
+    path: Mapped[str]
+    is_read: Mapped[bool] = mapped_column(default=False)
+    created_at: Mapped[datetime] = mapped_column(default=now)
+
+
+class ReadPosition(Base):
+    __tablename__ = "read_positions"
+    user_id: Mapped[int] = mapped_column(ForeignKey("users.id"), primary_key=True)
+    scope: Mapped[str] = mapped_column(primary_key=True)
+    message_id: Mapped[int]
+
+
+class NotificationSettings(Base):
+    __tablename__ = "notification_settings"
+    user_id: Mapped[int] = mapped_column(ForeignKey("users.id"), primary_key=True)
+    sound: Mapped[bool] = mapped_column(default=True)
+    popup: Mapped[bool] = mapped_column(default=True)
+    desktop: Mapped[bool] = mapped_column(default=False)
+    quiet: Mapped[bool] = mapped_column(default=False)
+    muted: Mapped[str] = mapped_column(default="")
+
+
+class DiscussionNoticeState(Base):
+    """Действие в центре уведомлений до просмотра сообщения в самой теме."""
+    __tablename__ = "discussion_notice_states"
+    notification_id: Mapped[int] = mapped_column(ForeignKey("notifications.id", ondelete="CASCADE"), primary_key=True)
+    dismissed: Mapped[bool] = mapped_column(default=False)

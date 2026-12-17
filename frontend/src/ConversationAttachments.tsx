@@ -124,7 +124,6 @@ export function ConversationAttachments({ token, kind, id, onClose }: {
   const attachments = useQuery({
     queryKey: ['attachments', kind, id],
     queryFn: ({ signal }) => api<Attachment[]>(`/${kind}/${id}/attachments`, { token, signal }),
-    refetchInterval: 15_000,
   })
   const denied = attachments.error instanceof ApiError && [401, 403, 404].includes(attachments.error.status)
   const files = denied ? undefined : attachments.data
