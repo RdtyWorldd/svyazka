@@ -3,7 +3,7 @@ import { useMutation, useQuery } from '@tanstack/react-query'
 import { Alert, Button, Form, Input, Modal, Select } from 'antd'
 import { useRef, useState } from 'react'
 
-import { api, maxAttachmentSize, refreshInterval, type Project, type Task, type TaskDetail, type User } from './api'
+import { api, maxAttachmentSize, type Project, type Task, type TaskDetail, type User } from './api'
 import { userName } from './format'
 import { RequestError } from './ui'
 
@@ -26,7 +26,6 @@ function useContacts(token: string) {
   return useQuery({
     queryKey: ['contacts'],
     queryFn: ({ signal }) => api<User[]>('/users', { token, signal }),
-    refetchInterval: refreshInterval,
   })
 }
 

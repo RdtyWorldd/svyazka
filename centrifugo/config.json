@@ -4,6 +4,7 @@
     {"name": "chat"},
     {"name": "discussion"},
     {"name": "task"},
-    {"name": "mail"}
+    {"name": "mail"},
+    {"name": "user"}
   ]
 }

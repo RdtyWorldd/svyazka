@@ -1,9 +1,10 @@
+import { Mute, useViewed } from './Notifications'
 import { CloseOutlined, MessageOutlined, PaperClipOutlined, SendOutlined } from '@ant-design/icons'
 import { useInfiniteQuery, useMutation, useQueryClient } from '@tanstack/react-query'
 import { Alert, Button, Input } from 'antd'
 import { Fragment, useLayoutEffect, useRef, useState, type ClipboardEvent, type DragEvent, type ReactNode } from 'react'
 
-import { api, ApiError, maxAttachmentSize, refreshInterval, type Message } from './api'
+import { api, ApiError, maxAttachmentSize, type Message } from './api'
 import { ConversationAttachments, MessageAttachments } from './ConversationAttachments'
 import { dayLabel, messageTime, timestamp } from './format'
 import { Loading, Placeholder, RequestError } from './ui'
@@ -50,7 +51,6 @@ export function Conversation({ token, userId, kind, id, title, subtitle, icon, r
       return api<Message[]>(`${path}?${params}`, { token, signal })
     },
     getNextPageParam: (page) => page.length === pageSize ? page[0].id : undefined,
-    refetchInterval: refreshInterval,
   })
 
   const send = useMutation({
@@ -113,6 +113,8 @@ export function Conversation({ token, userId, kind, id, title, subtitle, icon, r
 
   const messages = history.data?.pages.slice().reverse().flat() ?? []
   const denied = history.error instanceof ApiError && [401, 403, 404].includes(history.error.status)
+  const scope = (kind === 'chats' ? 'chat:' : 'discussion:') + id
+  useViewed(denied ? undefined : scope, log, history.data)
   const canWrite = history.data && !denied && !readOnly
   const canAttach = canWrite && !send.isPending && !attachmentsOpen
   const hasDraft = Boolean(draft.trim() || draftFiles.length)
@@ -166,12 +168,14 @@ export function Conversation({ token, userId, kind, id, title, subtitle, icon, r
           </h2>
           {subtitle && <div>{subtitle}</div>}
         </div>
+        <Mute scope={scope} />
       </header>
 
       <div
         className="message-log"
         aria-label="История переписки"
         ref={log}
+        data-room={scope}
         onScroll={(event) => {
           const box = event.currentTarget
           followLatest.current = box.scrollHeight - box.clientHeight - box.scrollTop < 80
@@ -196,7 +200,7 @@ export function Conversation({ token, userId, kind, id, title, subtitle, icon, r
               return (
                 <Fragment key={message.id}>
                   {firstOfDay && <div className="message-day"><span>{dayLabel(date)}</span></div>}
-                  <article className={`message-row${own ? ' message-row--own' : ''}`}>
+                  <article data-message={message.id} className={`message-row${own ? ' message-row--own' : ''}`}>
                     <div className="message-bubble">
                       {message.sender_name && <div className="message-author">{message.sender_name}</div>}
                       {message.text && <div className="message-text">{message.text}</div>}

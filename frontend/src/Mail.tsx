@@ -6,7 +6,7 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { Badge, Button, Checkbox, Dropdown, Input, Select, Tooltip, message } from 'antd'
 import { useEffect, useState } from 'react'
 import { NavLink, useSearchParams } from 'react-router'
-import { api, errorText, refreshInterval, type User } from './api'
+import { api, errorText, type User } from './api'
 import { MessageAttachments } from './ConversationAttachments'
 import { listTime, timestamp } from './format'
 import { folders, usePeople, type Folder, type MailItem, type Letter } from './mailApi'
@@ -21,7 +21,6 @@ export function MailLink({ token }: { token: string }) {
   const count = useQuery({
     queryKey: ['mail', 'unread'],
     queryFn: ({ signal }) => api<{ unread: number }>('/mail/unread-count', { token, signal }),
-    refetchInterval: refreshInterval,
   })
   return <NavLink to="/mail" className="rail-link">
     <Badge count={count.data?.unread} size="small" color="#167c77"><MailOutlined /></Badge>
@@ -78,12 +77,10 @@ export function MailWorkspace({ token, user }: Props) {
   const summary = useQuery({
     queryKey: ['mail', 'folders'],
     queryFn: ({ signal }) => api<Summary>('/mail/folders', { token, signal }),
-    refetchInterval: 15000,
   })
   const list = useQuery({
     queryKey: ['mail', path],
     queryFn: ({ signal }) => api<MailItem[]>(path, { token, signal }),
-    refetchInterval: search.size ? false : refreshInterval,
   })
   function changeFolder(next: string, selected?: number) {
     setText(''); setQuery(''); setFilters(false); setSender(undefined)
@@ -203,7 +200,6 @@ function Reading(props: ReaderProps) {
     queryKey: ['mail', 'thread', m?.thread_id],
     enabled: !!m?.thread_id && m.folder !== 'trash',
     queryFn: ({ signal }) => api<Letter[]>('/mail/threads/' + m?.thread_id, { token, signal }),
-    refetchInterval: 10000,
   })
   if (detail.isError) return <RequestError error={detail.error} retry={() => void detail.refetch()} />
   if (!m) return <Loading />

@@ -7,6 +7,7 @@ from app.chats.router import router as chats_router
 from app.config import settings
 from app.db import Base, SessionLocal, engine
 from app.errors import AppError
+from app.notifications import router as notifications_router
 from app.mail.router import router as mail_router
 from app.projects.router import router as projects_router
 from app.storage import get_storage
@@ -36,7 +37,7 @@ async def app_error_handler(_: Request, exc: AppError):
     return JSONResponse({"detail": exc.detail}, status_code=exc.status_code)
 
 
-for r in (users_router, chats_router, projects_router, tasks_router, mail_router):
+for r in (users_router, chats_router, projects_router, tasks_router, mail_router, notifications_router):
     app.include_router(r)
 
 

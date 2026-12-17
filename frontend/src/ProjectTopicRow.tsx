@@ -1,3 +1,4 @@
+import { Counter } from './Notifications'
 import { EllipsisOutlined, MessageOutlined } from '@ant-design/icons'
 import { Button, Dropdown } from 'antd'
 import { useEffect, useRef, useState, type PointerEvent } from 'react'
@@ -6,7 +7,7 @@ import { NavLink } from 'react-router'
 const holdDelay = 500
 const moveTolerance = 8
 
-export function ProjectTopicRow({ name, to, onArchive }: { name: string; to: string; onArchive?: () => void }) {
+export function ProjectTopicRow({ topicId, name, to, onArchive }: { topicId: number; name: string; to: string; onArchive?: () => void }) {
   const [menuOpen, setMenuOpen] = useState(false)
   const hold = useRef<{ timer: number; x: number; y: number } | null>(null)
   const held = useRef(false)
@@ -61,6 +62,7 @@ export function ProjectTopicRow({ name, to, onArchive }: { name: string; to: str
       >
         <span className="topic-icon" aria-hidden="true"><MessageOutlined /></span>
         <span className="row-title">{name}</span>
+        <Counter scope={`discussion:${topicId}`} />
       </NavLink>
       {onArchive && (
         <Button type="text" className="project-topic-actions" icon={<EllipsisOutlined aria-hidden="true" />} aria-label={`Действия темы «${name}»`} aria-haspopup="menu" aria-expanded={menuOpen} />

@@ -39,7 +39,7 @@ def send(chat_id: int, text: str = Form(""), files: list[UploadFile] = File(defa
          db: Session = Depends(get_db), me: m.User = Depends(current_user), storage=Depends(get_storage)):
     chat = service.get_chat_for(db, me, chat_id)
     msg = service.send_message(db, storage, me, chat, text, files)
-    realtime.publish(f"chat:{chat_id}", msg)
+    realtime.publish(f"chat:{chat_id}", {"event": "message"})
     return msg
 
 

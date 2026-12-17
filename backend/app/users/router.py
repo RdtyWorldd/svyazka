@@ -5,6 +5,7 @@ from sqlalchemy.orm import Session
 
 from app import models as m
 from app import realtime
+from app.config import settings
 from app.db import get_db
 from app.deps import current_user, require_role
 from app.users import service
@@ -41,7 +42,9 @@ def me(user: m.User = Depends(current_user)):
 @router.get("/realtime/token")
 def realtime_token(user: m.User = Depends(current_user)):
     """Токен для подключения клиента к Centrifugo."""
-    return {"token": realtime.connection_token(user.id)}
+    if not settings.centrifugo_secret or (settings.centrifugo_url and not settings.centrifugo_api_key):
+        return {"enabled": False, "token": None}
+    return {"token": realtime.connection_token(user.id), "enabled": bool(settings.centrifugo_url)}
 
 
 @router.get("/users")

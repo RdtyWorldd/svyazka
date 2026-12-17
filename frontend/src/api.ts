@@ -153,5 +153,4 @@ export function errorText(error: unknown) {
   return error instanceof ApiError ? error.message : 'Не удалось связаться с сервером.'
 }
 
-export const refreshInterval = 3000
 export const maxAttachmentSize = 20 * 1024 * 1024

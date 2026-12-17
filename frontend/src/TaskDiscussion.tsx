@@ -3,7 +3,7 @@ import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { Button } from 'antd'
 import { useState } from 'react'
 
-import { api, ApiError, refreshInterval, type Message, type TaskComment, type TaskNote } from './api'
+import { api, ApiError, type Message, type TaskComment, type TaskNote } from './api'
 import { MessageAttachments } from './ConversationAttachments'
 import { dayLabel, messageTime, timestamp } from './format'
 import { TaskMessageForm } from './TaskForms'
@@ -92,7 +92,6 @@ export function TaskDiscussion({ taskId, token, canWrite }: { taskId: number; to
   const notes = useQuery({
     queryKey,
     queryFn: ({ signal }) => api<TaskNote[]>(path, { token, signal }),
-    refetchInterval: refreshInterval,
   })
   const denied = notes.error instanceof ApiError && [401, 403, 404].includes(notes.error.status)
   const writable = canWrite && !denied && Boolean(notes.data)
