@@ -141,6 +141,7 @@ def save_draft(db: Session, storage, user: m.User, draft: m.MailMessage | None, 
         draft = m.MailMessage(sender_id=user.id)
         db.add(draft)
         db.flush()
+    draft.updated_at = datetime.now(timezone.utc)
     draft.subject, draft.body = subject, body
     for r in db.scalars(select(m.MailRecipient).where(m.MailRecipient.message_id == draft.id)):
         db.delete(r)
@@ -236,8 +237,34 @@ def item_out(db: Session, box: m.MailBox | None, msg: m.MailMessage) -> dict:
             "is_read": box.is_read if box else True, "is_starred": box.is_starred if box else False}
 
 
+def list_items(db, rows):
+    items = [item_out(db, box, msg) for box, msg in rows]
+    if not items:
+        return items
+    recipients = {item["id"]: [] for item in items}
+    r = m.MailRecipient
+    query = (select(r.message_id, m.User).join(m.User, m.User.id == r.user_id)
+             .where(r.message_id.in_(list(recipients))).order_by(r.message_id, r.user_id))
+    for mid, user in db.execute(query):
+        recipients[mid].append({"id": user.id, "name": name_of(user), "status": user.status})
+    for item in items:
+        item["recipients"] = recipients[item["id"]]
+    return items
+
+
+def attachment_content(db: Session, storage, user: m.User, attachment_id: int):
+    attachment = db.get(m.MailAttachment, attachment_id)
+    if not attachment:
+        raise NotFound("Вложение не найдено")
+    msg = db.get(m.MailMessage, attachment.message_id)
+    if not msg or (msg.sender_id != user.id and not db.get(m.MailBox, (msg.id, user.id))):
+        raise NotFound("Вложение не найдено")
+    return storage.open(attachment.object_key), attachment
+
+
 def detail_out(db: Session, storage, box: m.MailBox | None, msg: m.MailMessage) -> dict:
-    att = attachments_by(db, storage, m.MailAttachment, m.MailAttachment.message_id, [msg.id])[msg.id]
+    att = attachments_by(db, storage, m.MailAttachment, m.MailAttachment.message_id, [msg.id],
+                         content_path="/mail/attachments")[msg.id]
     return {**item_out(db, box, msg), "body": msg.body, "parent_id": msg.parent_id, "status": msg.status,
             "recipients": [person(db, u) for u in recipient_ids(db, msg.id)], "attachments": att,
             "sent_at": msg.sent_at.isoformat() if msg.sent_at else None}
@@ -266,11 +293,11 @@ def list_folder(db: Session, user: m.User, folder: str, limit: int, offset: int)
     if folder == "drafts":
         q = select(m.MailMessage).where(m.MailMessage.sender_id == user.id, m.MailMessage.status == m.DRAFT)
         drafts = db.scalars(q.order_by(m.MailMessage.updated_at.desc(), m.MailMessage.id.desc()).limit(limit).offset(offset))
-        return [item_out(db, None, d) for d in drafts]
+        return list_items(db, ((None, d) for d in drafts))
     q = select(m.MailBox, m.MailMessage).join(m.MailMessage, m.MailMessage.id == m.MailBox.message_id).where(m.MailBox.user_id == user.id)
     q = q.where(m.MailBox.is_starred.is_(True), m.MailBox.folder.in_(LISTED)) if folder == "starred" else q.where(m.MailBox.folder == folder)
     rows = db.execute(q.order_by(m.MailBox.received_at.desc(), m.MailMessage.id.desc()).limit(limit).offset(offset))
-    return [item_out(db, b, msg) for b, msg in rows]
+    return list_items(db, rows)
 
 
 def thread(db: Session, storage, user: m.User, thread_id: int) -> list[dict]:
@@ -304,7 +331,7 @@ def search(db: Session, user: m.User, q: str | None, sender_id: int | None, date
         # casefold в Python — чтобы кириллица искалась без учёта регистра и в SQLite, и в PostgreSQL
         if needle and needle not in msg.subject.casefold() and needle not in msg.body.casefold():
             continue
-        out.append(item_out(db, box, msg))
+        out.append((box, msg))
         if len(out) >= limit:
             break
-    return out
+    return list_items(db, out)

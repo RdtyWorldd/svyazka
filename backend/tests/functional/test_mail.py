@@ -350,3 +350,31 @@ def test_new_mail_event_published_to_each_recipient(client, users, monkeypatch):
     send(client, users, "ann", ["bob", "eve"], subject="Привет")
     assert sorted(ch for ch, _ in events) == sorted([f"mail:{users.ids['bob']}", f"mail:{users.ids['eve']}"])
     assert all(d["event"] == "new_mail" and d["unread"] == 1 and d["subject"] == "Привет" for _, d in events)
+
+
+def test_mail_list_recipients(client, users):
+    h = users.h("ann")
+    msg = send(client, users, "ann", ["eve", "bob"], subject="План")
+    single = send(client, users, "ann", ["bob"])
+    assert [r["recipients"] for r in folder(client, users, "ann", "sent")] == [
+        single["recipients"], msg["recipients"]]
+    assert folder(client, users, "eve")[0]["recipients"] == msg["recipients"]
+    assert unread(client, users, "eve") == 1
+    assert client.get("/mail/search?q=план", headers=h).json()[0]["recipients"] == msg["recipients"]
+    d = client.post("/mail/drafts", headers=h).json()
+    assert folder(client, users, "ann", "drafts")[0]["recipients"] == []
+    client.put(f"/mail/drafts/{d['id']}", data={"to": [users.ids["bob"]]}, headers=h)
+    assert folder(client, users, "ann", "drafts")[0]["recipients"] == single["recipients"]
+
+
+def test_mail_attachment_access(client, users):
+    h = users.h("ann")
+    draft = client.post("/mail/drafts", headers=h, data={"to": [users.ids["bob"]], "subject": "План"},
+                        files={"files": ("test.txt", b"private", "text/plain")}).json()
+    url = draft["attachments"][0]["url"]
+    assert client.get(url, headers=h).content == b"private"
+    assert client.get(url, headers=users.h("bob")).status_code == 404
+    client.post(f"/mail/drafts/{draft['id']}/send", headers=h)
+    assert client.get(url, headers=users.h("bob")).content == b"private"
+    assert client.get(url, headers=users.h("admin")).status_code == 404
+    assert client.get(url).status_code == 401
