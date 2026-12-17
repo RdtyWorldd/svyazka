@@ -7,6 +7,7 @@ import { useState } from 'react'
 import { Link, Navigate, NavLink, useNavigate, useParams, useSearchParams } from 'react-router'
 
 import { api, refreshInterval, type Chat, type Project, type Topic, type User } from './api'
+import { MailLink, MailWorkspace } from './Mail'
 import { Conversation } from './Conversation'
 import { initials, listTime, timestamp, userName } from './format'
 import { ProjectTasks } from './ProjectTasks'
@@ -35,9 +36,10 @@ export function Workspace({ token, user, onLogout, taskSection = false }: Worksp
   const topic = parseId(topicId)
   const task = parseId(taskId)
   const isMessages = section === 'messages' && !topicId
+  const isMail = section === 'mail' && !itemId
   const isProjects = (section === 'projects' || taskSection) && user.role !== 'admin'
 
-  if ((!isMessages && !isProjects) || (itemId && !item) || (topicId && !topic) || (taskId && !task)) {
+  if ((!isMessages && !isProjects && !isMail) || (itemId && !item) || (topicId && !topic) || (taskId && !task)) {
     return <Navigate to="/messages" replace />
   }
 
@@ -47,6 +49,7 @@ export function Workspace({ token, user, onLogout, taskSection = false }: Worksp
         <Link to="/messages" className="brand-mark" aria-label="Связка"><LinkOutlined /></Link>
         <div className="rail-links">
           <NavLink to="/messages" className="rail-link"><MessageOutlined aria-hidden="true" /><span>Сообщения</span></NavLink>
+          <MailLink token={token} />
           {user.role !== 'admin' && <NavLink to="/projects" className="rail-link"><FolderOutlined aria-hidden="true" /><span>Проекты</span></NavLink>}
         </div>
         <div className="rail-account">
@@ -58,6 +61,7 @@ export function Workspace({ token, user, onLogout, taskSection = false }: Worksp
           <Button type="text" className="logout-button" icon={<LogoutOutlined />} aria-label="Выйти" onClick={onLogout} />
         </div>
       </nav>
+      {isMail && <MailWorkspace token={token} user={user} />}
       {isMessages && <ChatsWorkspace chatId={item} token={token} user={user} />}
       {taskSection && item && <ProjectTasks key={item} projectId={item} taskId={task} token={token} user={user} />}
       {isProjects && !taskSection && (

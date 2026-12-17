@@ -21,6 +21,7 @@ def test_attachment_download_routes_are_documented(client):
     for path in (
         "/chats/{chat_id}/attachments/{attachment_id}/content",
         "/discussions/{discussion_id}/attachments/{attachment_id}/content",
+        "/mail/attachments/{attachment_id}/content",
     ):
         assert "200" in paths[path]["get"]["responses"]
 

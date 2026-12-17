@@ -129,6 +129,9 @@ async function request(path: string, { token, json, ...options }: ApiOptions = {
     const message = typeof body?.detail === 'string'
       ? body.detail
       : 'Сервер не смог обработать запрос. Попробуйте ещё раз.'
+    if (path.startsWith('/mail/') && response.status === 404 && message === 'Not Found') {
+      throw new ApiError('Сервер не поддерживает этот запрос почты. Проверьте версию backend.', 404)
+    }
     throw new ApiError(message, response.status)
   }
 
@@ -137,6 +140,7 @@ async function request(path: string, { token, json, ...options }: ApiOptions = {
 
 export async function api<T>(path: string, options?: ApiOptions): Promise<T> {
   const response = await request(path, options)
+  if (response.status === 204) return undefined as T
   return response.json() as Promise<T>
 }
 
