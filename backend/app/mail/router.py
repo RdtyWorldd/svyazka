@@ -154,7 +154,7 @@ def token(me: m.User = Depends(current_user)):
     return {"channel": channel, "token": realtime.subscription_token(me.id, channel)}
 
 
-@router.get("/attachments/{attachment_id}/content", response_class=AttachmentResponse)
+@router.get("/attachments/{attachment_id}/content", status_code=200, response_class=AttachmentResponse)
 def attachment_content(attachment_id: int, db: Session = Depends(get_db),
                        me: m.User = Depends(current_user), storage=Depends(get_storage)):
     return AttachmentResponse(*service.attachment_content(db, storage, me, attachment_id))
