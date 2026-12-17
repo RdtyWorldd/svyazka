@@ -162,6 +162,11 @@ class DiscussionMessageAttachment(AttachmentMixin, Base):
     discussion_message_id: Mapped[int] = mapped_column(ForeignKey("discussion_messages.id"), index=True)
 
 
+class TaskAttachment(AttachmentMixin, Base):
+    __tablename__ = "task_attachments"
+    task_id: Mapped[int] = mapped_column(ForeignKey("tasks.id"), index=True)
+
+
 class TaskNoteAttachment(AttachmentMixin, Base):
     __tablename__ = "task_note_attachments"
     note_id: Mapped[int] = mapped_column(ForeignKey("task_notes.id"), index=True)

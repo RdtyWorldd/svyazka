@@ -26,6 +26,7 @@ export interface Project {
   name: string
   status: 'active' | 'archived'
   manager_id: number | null
+  member_ids: number[]
 }
 
 export interface ProjectPerson {
@@ -58,6 +59,47 @@ export interface Message {
   id: number
   sender_id: number
   sender_name?: string
+  text: string
+  created_at: string
+  attachments: Attachment[]
+}
+
+export type TaskStatus = 'in_progress' | 'in_review' | 'paused' | 'completed' | 'archived'
+
+export interface TaskAssignee {
+  user_id: number
+  name: string
+  ready: boolean
+  blocked: boolean
+}
+
+export interface Task {
+  id: number
+  project_id: number
+  name: string
+  description: string
+  status: TaskStatus
+  assignees: TaskAssignee[]
+}
+
+export interface TaskDetail extends Task {
+  attachments: Attachment[]
+}
+
+export interface TaskNote extends Message {
+  task_id: number
+  comments: TaskComment[]
+}
+
+export interface TaskComment extends Message {
+  note_id: number
+}
+
+export interface TaskReport {
+  id: number
+  task_id: number
+  manager_id: number
+  manager_name: string
   text: string
   created_at: string
   attachments: Attachment[]
@@ -108,3 +150,4 @@ export function errorText(error: unknown) {
 }
 
 export const refreshInterval = 3000
+export const maxAttachmentSize = 20 * 1024 * 1024

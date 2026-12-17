@@ -153,7 +153,7 @@ h1, h2 { margin: 0; }
 .directory-row:not(:disabled):hover { background: #edf4f6; }
 .directory-row.active, .directory-row.active:hover { background: #dceded; }
 .directory-row:disabled { cursor: default; }
-.directory-body .directory-row--tasks { color: #627785; border-bottom: 1px solid var(--line); border-radius: .7rem .7rem 0 0; margin-bottom: .35rem; }
+.directory-body .directory-row--tasks { color: var(--text); border-bottom: 1px solid var(--line); border-radius: .7rem .7rem 0 0; margin-bottom: .35rem; }
 .topic-archive-heading { padding: .5rem .6rem .25rem; font-size: .95rem; }
 .project-topic-row { position: relative; }
 .project-topic-link--holdable {

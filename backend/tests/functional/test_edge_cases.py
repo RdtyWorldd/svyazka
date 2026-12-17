@@ -2,6 +2,7 @@ import pytest
 
 from app import attachments
 from app import models as m
+from tests.conftest import fake
 from tests.functional.test_projects import _task
 
 pytestmark = pytest.mark.functional
@@ -83,6 +84,23 @@ def test_archive_twice_conflicts_and_foreign_project_is_hidden(client, users, pr
 
 def test_remove_unknown_member(client, users, project):
     assert client.delete(f"/projects/{project}/members/{users.ids['eve']}", headers=users.h("boss")).status_code == 404
+
+
+def test_task_creation_rolls_back_if_an_attachment_fails(client, users, project, monkeypatch):
+    monkeypatch.setattr(attachments, "MAX_FILE_BYTES", 8)
+    response = client.post(
+        f"/projects/{project}/tasks/with-attachments",
+        data={"name": "Задача", "assignee_ids": [users.ids["ann"]]},
+        files=[
+            ("files", ("ok.txt", b"okay", "text/plain")),
+            ("files", ("large.txt", b"0123456789", "text/plain")),
+        ],
+        headers=users.h("boss"),
+    )
+    assert response.status_code == 400
+    assert "large.txt" in response.json()["detail"]
+    assert client.get(f"/projects/{project}/tasks", headers=users.h("ann")).json() == []
+    assert not fake.files
 
 
 def test_task_invalid_transitions(client, users, project):
