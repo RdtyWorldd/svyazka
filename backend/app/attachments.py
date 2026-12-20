@@ -21,8 +21,13 @@ def kind_of(content_type: str | None) -> str:
 
 
 def add_attachments(db: Session, storage, model, fk: dict, folder: str, files: list[UploadFile],
-                    extra: dict | None = None, *, uploaded_keys: list[str] | None = None):
-    """Загружает файлы в хранилище и создаёт строки модели вложений. Коммит делает вызывающий."""
+                    extra: dict | None = None, *, uploaded_keys: list[str] | None = None,
+                    actor=None, project_id: int | None = None) -> list:
+    """Загружает файлы в хранилище и создаёт строки модели вложений. Коммит делает вызывающий.
+
+    Если передан actor, каждая загрузка попадает в журнал (тип и id вложения, без имени файла).
+    """
+    rows = []
     for f in files:
         data = f.file.read(MAX_FILE_BYTES + 1)
         if len(data) > MAX_FILE_BYTES:
@@ -31,7 +36,15 @@ def add_attachments(db: Session, storage, model, fk: dict, folder: str, files: l
         key = storage.put(folder, name, data, f.content_type or "application/octet-stream")
         if uploaded_keys is not None:
             uploaded_keys.append(key)
-        db.add(model(type=kind_of(f.content_type), file_name=name, object_key=key, **fk, **(extra or {})))
+        row = model(type=kind_of(f.content_type), file_name=name, object_key=key, **fk, **(extra or {}))
+        db.add(row)
+        rows.append(row)
+    if actor is not None and rows:
+        from app import audit
+        db.flush()
+        for row in rows:
+            audit.attachment_event(db, "attachment.uploaded", actor, row, project_id)
+    return rows
 
 
 def attachment_out(storage, attachment, *, content_path: str | None = None) -> dict:

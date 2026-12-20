@@ -18,7 +18,7 @@ const activityKeys = [...projectKeys, 'history', 'attachments']
 const allKeys = [...activityKeys, 'chats', 'mail', 'contacts', 'me']
 const rooms = { chat: 'chats', discussion: 'discussions', task: 'tasks' }
 
-async function issueToken(path: string, token: string) {
+export async function issueToken(path: string, token: string) {
   try {
     const auth = await api<{ token: string; enabled?: boolean }>(path, { token })
     if (auth.enabled === false) throw new UnauthorizedError('Centrifugo отключён')
@@ -27,6 +27,11 @@ async function issueToken(path: string, token: string) {
     if (e instanceof ApiError && [401, 403, 404].includes(e.status)) throw new UnauthorizedError(e.message)
     throw e
   }
+}
+
+export function centrifugoUrl() {
+  return import.meta.env.VITE_CENTRIFUGO_URL ||
+    (location.protocol === 'https:' ? 'wss://' : 'ws://') + location.hostname + ':8001/connection/websocket'
 }
 
 export function useRealtime(token: string, userId: number) {
@@ -55,9 +60,7 @@ export function useRealtime(token: string, userId: number) {
         void cache.invalidateQueries({ predicate: q => batch.has(String(q.queryKey[0])) })
       }, 70)
     }
-    const url = import.meta.env.VITE_CENTRIFUGO_URL ||
-      (location.protocol === 'https:' ? 'wss://' : 'ws://') + location.hostname + ':8001/connection/websocket'
-    const socket = new Centrifuge(url, { getToken: () => issueToken('/realtime/token', token) })
+    const socket = new Centrifuge(centrifugoUrl(), { getToken: () => issueToken('/realtime/token', token) })
     const personal = socket.newSubscription('user:' + userId, {
       getToken: () => issueToken('/notifications/token', token),
     })

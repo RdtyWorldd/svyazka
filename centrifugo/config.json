@@ -5,6 +5,7 @@
     {"name": "discussion"},
     {"name": "task"},
     {"name": "mail"},
-    {"name": "user"}
+    {"name": "user"},
+    {"name": "admin"}
   ]
 }

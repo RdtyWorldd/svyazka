@@ -1,7 +1,7 @@
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from app import models as m, notifications as notices
+from app import audit, models as m, notifications as notices
 from app.attachments import add_attachments, attachment_out, attachments_by
 from app.errors import BadRequest, Conflict, Forbidden, NotFound
 
@@ -79,8 +79,10 @@ def create_project(db: Session, manager: m.User, name: str, user_ids: list[int])
     p = m.Project(name=name, manager_id=manager.id)
     db.add(p)
     db.flush()
-    for uid in set(user_ids):
-        add_member_row(db, p, uid)
+    audit.record(db, "project.created", manager, object_type="project", object_id=p.id, project_id=p.id)
+    for uid in sorted(set(user_ids)):
+        if add_member_row(db, p, uid):
+            audit.record(db, "project.member_added", manager, target=db.get(m.User, uid), project_id=p.id)
     notices.project_event(db, p, "Вас добавили в проект", actor=manager.id)
     db.commit()
     return p
@@ -94,6 +96,8 @@ def add_member_row(db: Session, p: m.Project, user_id: int):
         raise BadRequest(f"Пользователь {user_id} заблокирован")
     if not db.get(m.ProjectMember, (p.id, user_id)):
         db.add(m.ProjectMember(project_id=p.id, user_id=user_id))
+        return True
+    return False
 
 
 def list_projects(db: Session, user: m.User) -> list[dict]:
@@ -104,16 +108,15 @@ def list_projects(db: Session, user: m.User) -> list[dict]:
     return [project_out(db, p) for p in db.scalars(q)]
 
 
-def add_member(db: Session, p: m.Project, user_id: int):
+def add_member(db: Session, p: m.Project, user_id: int, actor: m.User | None = None):
     require_active(p)
-    existing = db.get(m.ProjectMember, (p.id, user_id))
-    add_member_row(db, p, user_id)
-    if not existing:
+    if add_member_row(db, p, user_id):
+        audit.record(db, "project.member_added", actor, target=db.get(m.User, user_id), project_id=p.id)
         notices.project_event(db, p, "Вас добавили в проект", {user_id}, p.manager_id)
     db.commit()
 
 
-def remove_member(db: Session, p: m.Project, user_id: int):
+def remove_member(db: Session, p: m.Project, user_id: int, actor: m.User | None = None):
     """Исключение участника: снимаем с активных задач, сбрасываем подтверждения - одна транзакция."""
     require_active(p)
     if not db.get(m.ProjectMember, (p.id, user_id)):
@@ -134,19 +137,24 @@ def remove_member(db: Session, p: m.Project, user_id: int):
         if t.status == m.IN_REVIEW:
             t.status = m.IN_PROGRESS
     db.delete(db.get(m.ProjectMember, (p.id, user_id)))
+    target = db.get(m.User, user_id)
+    for t in tasks:
+        audit.record(db, "task.assignee_removed", actor, target=target, object_type="task", object_id=t.id, project_id=p.id)
+    audit.record(db, "project.member_removed", actor, target=target, project_id=p.id)
     if user_id != p.manager_id:
         notices.revoke_project(db, p, user_id)
     db.commit()
 
 
-def archive_project(db: Session, p: m.Project):
+def archive_project(db: Session, p: m.Project, actor: m.User | None = None):
     require_active(p)
     p.status = m.P_ARCHIVED
+    audit.record(db, "project.archived", actor, object_type="project", object_id=p.id, project_id=p.id)
     notices.project_event(db, p, "Проект в архиве", actor=p.manager_id)
     db.commit()
 
 
-def assign_manager(db: Session, p: m.Project, manager_id: int):
+def assign_manager(db: Session, p: m.Project, manager_id: int, actor: m.User | None = None):
     """Администратор назначает (или заменяет) руководителя проекта."""
     user = db.get(m.User, manager_id)
     if not user or user.role != m.MANAGER or user.status != m.ACTIVE:
@@ -154,6 +162,8 @@ def assign_manager(db: Session, p: m.Project, manager_id: int):
     previous = p.manager_id
     p.manager_id = manager_id
     if previous != manager_id:
+        action = "project.manager_assigned" if previous is None else "project.manager_replaced"
+        audit.record(db, action, actor, target=user, project_id=p.id)
         if previous and not db.get(m.ProjectMember, (p.id, previous)):
             notices.revoke_project(db, p, previous)
         notices.project_event(db, p, "Вы назначены руководителем", {manager_id})
@@ -170,7 +180,7 @@ def get_discussion(db: Session, user: m.User, discussion_id: int) -> tuple[m.Dis
     return d, a
 
 
-def create_discussion(db: Session, a: Access, name: str) -> m.Discussion:
+def create_discussion(db: Session, a: Access, name: str, actor: m.User | None = None) -> m.Discussion:
     require_manager(a)
     require_active(a.project)
     if db.scalar(select(m.Discussion).where(m.Discussion.project_id == a.project.id, m.Discussion.name == name)):
@@ -178,6 +188,7 @@ def create_discussion(db: Session, a: Access, name: str) -> m.Discussion:
     d = m.Discussion(project_id=a.project.id, name=name)
     db.add(d)
     db.flush()
+    audit.record(db, "discussion.created", actor, object_type="discussion", object_id=d.id, project_id=a.project.id)
     notices.topic(db, a.project, d)
     db.commit()
     return d
@@ -203,7 +214,9 @@ def send_discussion_message(db: Session, storage, user: m.User, d: m.Discussion,
     msg = m.DiscussionMessage(discussion_id=d.id, sender_id=user.id, text=text, has_attachments=bool(files))
     db.add(msg)
     db.flush()
-    add_attachments(db, storage, m.DiscussionMessageAttachment, {"discussion_message_id": msg.id}, f"discussions/{d.id}", files)
+    audit.record(db, "discussion.reply_added", user, object_type="discussion", object_id=d.id, project_id=d.project_id)
+    add_attachments(db, storage, m.DiscussionMessageAttachment, {"discussion_message_id": msg.id}, f"discussions/{d.id}", files,
+                    actor=user, project_id=d.project_id)
     notices.topic(db, a.project, d, user, msg)
     db.commit()
     return discussion_messages_out(db, storage, d.id, [msg])[0]

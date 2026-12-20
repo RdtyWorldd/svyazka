@@ -4,7 +4,7 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from app import models as m
-from app import realtime
+from app import audit, realtime
 from app.attachments import AttachmentResponse
 from app.db import get_db
 from app.deps import current_user, require_role
@@ -21,10 +21,6 @@ class ProjectIn(BaseModel):
 
 class UserRef(BaseModel):
     user_id: int
-
-
-class ManagerIn(BaseModel):
-    manager_id: int
 
 
 class DiscussionIn(BaseModel):
@@ -58,7 +54,7 @@ def list_members(project_id: int, db: Session = Depends(get_db), me: m.User = De
 def add_member(project_id: int, body: UserRef, db: Session = Depends(get_db), me: m.User = Depends(current_user)):
     a = service.get_access(db, me, project_id)
     service.require_manager(a)
-    service.add_member(db, a.project, body.user_id)
+    service.add_member(db, a.project, body.user_id, me)
     return service.project_out(db, a.project)
 
 
@@ -66,7 +62,7 @@ def add_member(project_id: int, body: UserRef, db: Session = Depends(get_db), me
 def remove_member(project_id: int, user_id: int, db: Session = Depends(get_db), me: m.User = Depends(current_user)):
     a = service.get_access(db, me, project_id)
     service.require_manager(a)
-    service.remove_member(db, a.project, user_id)
+    service.remove_member(db, a.project, user_id, me)
     return service.project_out(db, a.project)
 
 
@@ -74,26 +70,15 @@ def remove_member(project_id: int, user_id: int, db: Session = Depends(get_db), 
 def archive(project_id: int, db: Session = Depends(get_db), me: m.User = Depends(current_user)):
     a = service.get_access(db, me, project_id)
     service.require_manager(a)
-    service.archive_project(db, a.project)
+    service.archive_project(db, a.project, me)
     return service.project_out(db, a.project)
-
-
-@router.put("/admin/projects/{project_id}/manager")
-def assign_manager(project_id: int, body: ManagerIn, db: Session = Depends(get_db),
-                   _: m.User = Depends(require_role(m.ADMIN))):
-    p = db.get(m.Project, project_id)
-    if not p:
-        from app.errors import NotFound
-        raise NotFound("Проект не найден")
-    service.assign_manager(db, p, body.manager_id)
-    return service.project_out(db, p, full=False)
 
 
 # ---- обсуждения ----
 @router.post("/projects/{project_id}/discussions", status_code=201)
 def create_discussion(project_id: int, body: DiscussionIn, db: Session = Depends(get_db), me: m.User = Depends(current_user)):
     a = service.get_access(db, me, project_id)
-    return service.discussion_out(service.create_discussion(db, a, body.name))
+    return service.discussion_out(service.create_discussion(db, a, body.name, me))
 
 
 @router.get("/projects/{project_id}/discussions")
@@ -139,7 +124,10 @@ def discussion_attachment_content(discussion_id: int, attachment_id: int, db: Se
                                   me: m.User = Depends(current_user), storage=Depends(get_storage)):
     d, _ = service.get_discussion(db, me, discussion_id)
     attachment = service.get_discussion_attachment(db, d.id, attachment_id)
-    return AttachmentResponse(storage.open(attachment.object_key), attachment)
+    source = storage.open(attachment.object_key)
+    audit.attachment_event(db, "attachment.downloaded", me, attachment, d.project_id)
+    db.commit()
+    return AttachmentResponse(source, attachment)
 
 
 @router.get("/discussions/{discussion_id}/token")

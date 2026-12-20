@@ -6,7 +6,7 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from app import models as m
-from app import realtime
+from app import audit, realtime
 from app.attachments import AttachmentResponse
 from app.db import get_db
 from app.deps import current_user
@@ -35,7 +35,7 @@ class StatusIn(BaseModel):
 def create_task(project_id: int, body: TaskIn, db: Session = Depends(get_db), me: m.User = Depends(current_user)):
     a = get_access(db, me, project_id)
     require_participant(a)
-    return service.task_out(db, service.create_task(db, a, body.name, body.description, body.assignee_ids))
+    return service.task_out(db, service.create_task(db, a, body.name, body.description, body.assignee_ids, actor=me))
 
 
 @router.post("/projects/{project_id}/tasks/with-attachments", status_code=201)
@@ -44,7 +44,7 @@ def create_task_with_attachments(project_id: int, name: str = Form(), descriptio
                                  db: Session = Depends(get_db), me: m.User = Depends(current_user), storage=Depends(get_storage)):
     a = get_access(db, me, project_id)
     require_participant(a)
-    task = service.create_task(db, a, name, description, assignee_ids, storage=storage, files=files)
+    task = service.create_task(db, a, name, description, assignee_ids, storage=storage, files=files, actor=me)
     return service.task_details(db, storage, task)
 
 
@@ -67,13 +67,16 @@ def attachment_content(task_id: int, kind: Literal["description", "notes", "comm
                        db: Session = Depends(get_db), me: m.User = Depends(current_user), storage=Depends(get_storage)):
     t, _ = service.get_task(db, me, task_id)
     attachment = service.get_attachment(db, t.id, kind, attachment_id)
-    return AttachmentResponse(storage.open(attachment.object_key), attachment)
+    source = storage.open(attachment.object_key)
+    audit.attachment_event(db, "attachment.downloaded", me, attachment, t.project_id)
+    db.commit()
+    return AttachmentResponse(source, attachment)
 
 
 @router.put("/tasks/{task_id}/assignees")
 def set_assignees(task_id: int, body: AssigneesIn, db: Session = Depends(get_db), me: m.User = Depends(current_user)):
     t, a = service.get_task(db, me, task_id, for_update=True)
-    service.set_assignees(db, t, a, body.assignee_ids)
+    service.set_assignees(db, t, a, body.assignee_ids, me)
     realtime.publish(f"task:{t.id}", {"event": "assignees_changed"})
     return service.task_out(db, t)
 
@@ -97,7 +100,7 @@ def revoke_ready(task_id: int, db: Session = Depends(get_db), me: m.User = Depen
 @router.post("/tasks/{task_id}/status")
 def change_status(task_id: int, body: StatusIn, db: Session = Depends(get_db), me: m.User = Depends(current_user)):
     t, a = service.get_task(db, me, task_id, for_update=True)
-    service.change_status(db, t, a, body.status)
+    service.change_status(db, t, a, body.status, me)
     realtime.publish(f"task:{t.id}", {"event": "status"})
     return service.task_out(db, t)
 

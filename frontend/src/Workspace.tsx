@@ -1,10 +1,11 @@
 import { Counter, Mute, NotificationCenter, useViewed } from './Notifications'
 import {
   ArrowLeftOutlined, FolderOutlined, InfoCircleOutlined, LinkOutlined, LogoutOutlined, MessageOutlined, PlusOutlined, ProjectOutlined,
+  SafetyCertificateOutlined,
 } from '@ant-design/icons'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { Button, Tooltip } from 'antd'
-import { useState } from 'react'
+import { lazy, Suspense, useState } from 'react'
 import { Link, Navigate, NavLink, useNavigate, useParams, useSearchParams } from 'react-router'
 
 import { api, type Chat, type Project, type Topic, type User } from './api'
@@ -21,7 +22,10 @@ interface WorkspaceProps {
   user: User
   onLogout: () => void
   taskSection?: boolean
+  adminSection?: boolean
 }
+
+const AdminWorkspace = lazy(() => import('./Admin').then((module) => ({ default: module.AdminWorkspace })))
 
 const roleTitles = { executor: 'Исполнитель', manager: 'Менеджер', admin: 'Администратор' }
 
@@ -31,16 +35,18 @@ function parseId(value: string | undefined) {
   return Number.isSafeInteger(id) ? id : null
 }
 
-export function Workspace({ token, user, onLogout, taskSection = false }: WorkspaceProps) {
-  const { section, itemId, topicId, taskId } = useParams()
+export function Workspace({ token, user, onLogout, taskSection = false, adminSection = false }: WorkspaceProps) {
+  const { section, itemId, topicId, taskId, tab } = useParams()
   const item = parseId(itemId)
   const topic = parseId(topicId)
   const task = parseId(taskId)
   const isMessages = section === 'messages' && !topicId
   const isMail = section === 'mail' && !itemId
   const isProjects = (section === 'projects' || taskSection) && user.role !== 'admin'
+  // Раздел виден только администратору; права всё равно проверяются сервером на каждом запросе
+  const isAdmin = adminSection && user.role === 'admin'
 
-  if ((!isMessages && !isProjects && !isMail) || (itemId && !item) || (topicId && !topic) || (taskId && !task)) {
+  if ((!isMessages && !isProjects && !isMail && !isAdmin) || (itemId && !item) || (topicId && !topic) || (taskId && !task)) {
     return <Navigate to="/messages" replace />
   }
 
@@ -52,6 +58,11 @@ export function Workspace({ token, user, onLogout, taskSection = false }: Worksp
           <NavLink to="/messages" className="rail-link"><Counter scope="chats"><MessageOutlined aria-hidden="true" /></Counter><span>Сообщения</span></NavLink>
           <MailLink token={token} />
           {user.role !== 'admin' && <NavLink to="/projects" className="rail-link"><Counter scope="projects"><FolderOutlined aria-hidden="true" /></Counter><span>Проекты</span></NavLink>}
+          {user.role === 'admin' && (
+            <NavLink to="/admin" className="rail-link" title="Администрирование" aria-label="Администрирование">
+              <SafetyCertificateOutlined aria-hidden="true" /><span>Админ</span>
+            </NavLink>
+          )}
         </div>
         <div className="rail-account">
           <NotificationCenter />
@@ -64,6 +75,11 @@ export function Workspace({ token, user, onLogout, taskSection = false }: Worksp
         </div>
       </nav>
       {isMail && <MailWorkspace token={token} user={user} />}
+      {isAdmin && (
+        <Suspense fallback={<Loading />}>
+          <AdminWorkspace token={token} user={user} tab={tab} />
+        </Suspense>
+      )}
       {isMessages && <ChatsWorkspace chatId={item} token={token} user={user} />}
       {taskSection && item && <ProjectTasks key={item} projectId={item} taskId={task} token={token} user={user} />}
       {isProjects && !taskSection && (

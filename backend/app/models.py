@@ -11,6 +11,13 @@ def now() -> datetime:
     return datetime.now(timezone.utc)
 
 
+def as_utc(value: datetime | None) -> datetime | None:
+    """SQLite возвращает время без часового пояса; в БД всё хранится в UTC."""
+    if value is None or value.tzinfo is not None:
+        return value
+    return value.replace(tzinfo=timezone.utc)
+
+
 # --- роли и статусы (простые строки, чтобы не усложнять) ---
 EXECUTOR, MANAGER, ADMIN = "executor", "manager", "admin"
 ACTIVE, BLOCKED = "active", "blocked"
@@ -32,6 +39,40 @@ class User(Base):
     middle_name: Mapped[str | None] = mapped_column(default=None)
     department: Mapped[str | None] = mapped_column(default=None)
     position: Mapped[str | None] = mapped_column(default=None)
+    created_at: Mapped[datetime | None] = mapped_column(default=now)        # NULL у записей до миграции
+    last_login_at: Mapped[datetime | None] = mapped_column(default=None)    # NULL = ещё не входил
+    must_change_password: Mapped[bool] = mapped_column(default=False)
+
+
+class UserSession(Base):
+    """Сессия входа. Идентификатор сессии записан в JWT (claim sid) и проверяется на каждом запросе."""
+    __tablename__ = "user_sessions"
+    id: Mapped[int] = mapped_column(primary_key=True)
+    user_id: Mapped[int] = mapped_column(ForeignKey("users.id"), index=True)
+    created_at: Mapped[datetime] = mapped_column(default=now)
+    last_seen_at: Mapped[datetime] = mapped_column(default=now)
+    expires_at: Mapped[datetime]
+    revoked_at: Mapped[datetime | None] = mapped_column(default=None)
+    revoke_reason: Mapped[str | None] = mapped_column(default=None)        # logout | admin | blocked | password
+    user_agent: Mapped[str | None] = mapped_column(default=None)
+    ip: Mapped[str | None] = mapped_column(default=None)
+
+
+class AuditLog(Base):
+    """Журнал активности. Только разрешённые поля (см. app/audit.py), без содержимого и секретов."""
+    __tablename__ = "audit_logs"
+    __table_args__ = {"sqlite_autoincrement": True}
+    id: Mapped[int] = mapped_column(primary_key=True)
+    created_at: Mapped[datetime] = mapped_column(default=now, index=True)
+    action: Mapped[str] = mapped_column(index=True)
+    actor_id: Mapped[int | None] = mapped_column(ForeignKey("users.id"), default=None, index=True)
+    actor_login: Mapped[str | None] = mapped_column(default=None)
+    target_user_id: Mapped[int | None] = mapped_column(ForeignKey("users.id"), default=None, index=True)
+    target_login: Mapped[str | None] = mapped_column(default=None)
+    object_type: Mapped[str | None] = mapped_column(default=None)
+    object_id: Mapped[int | None] = mapped_column(default=None)
+    project_id: Mapped[int | None] = mapped_column(default=None, index=True)
+    detail: Mapped[str | None] = mapped_column(default=None)               # только значения из перечня
 
 
 # ---------------- личные чаты ----------------

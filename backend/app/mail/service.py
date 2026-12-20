@@ -4,7 +4,7 @@ from datetime import date, datetime, time, timezone
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
-from app import models as m, notifications as notices
+from app import audit, models as m, notifications as notices
 from app.attachments import add_attachments, attachments_by
 from app.errors import BadRequest, Conflict, NotFound
 
@@ -79,6 +79,9 @@ def deliver(db: Session, msg: m.MailMessage, to_ids: list[int]) -> list[int]:
         msg.thread_id = msg.id
     db.add(m.MailBox(message_id=msg.id, user_id=msg.sender_id, folder=m.SENT, is_read=True, received_at=t))
     db.add_all(m.MailBox(message_id=msg.id, user_id=u, folder=m.INBOX, is_read=False, received_at=t) for u in to_ids)
+    sender = db.get(m.User, msg.sender_id)
+    for u in to_ids:          # одна запись журнала на каждого адресата, без темы и текста
+        audit.record(db, "mail.sent", sender, target=db.get(m.User, u), object_type="mail", object_id=msg.id)
     notices.signal(db, {*to_ids, msg.sender_id}, "mail")
     db.commit()
     return to_ids
@@ -95,7 +98,7 @@ def compose(db: Session, storage, sender: m.User, to: list[int], subject: str, b
                         has_attachments=bool(files or copy_attachments))
     db.add(msg)
     db.flush()
-    add_attachments(db, storage, m.MailAttachment, {"message_id": msg.id}, f"mail/{msg.id}", files)
+    add_attachments(db, storage, m.MailAttachment, {"message_id": msg.id}, f"mail/{msg.id}", files, actor=sender)
     for a in copy_attachments or []:      # пересылка: тот же объект в хранилище, новая запись
         db.add(m.MailAttachment(message_id=msg.id, type=a.type, file_name=a.file_name, object_key=a.object_key))
     return msg, deliver(db, msg, to_ids)
@@ -149,9 +152,10 @@ def save_draft(db: Session, storage, user: m.User, draft: m.MailMessage | None, 
     db.flush()
     db.add_all(m.MailRecipient(message_id=draft.id, user_id=u) for u in to_ids)
     for a in db.scalars(select(m.MailAttachment).where(m.MailAttachment.message_id == draft.id, m.MailAttachment.id.in_(remove_ids or []))):
+        audit.attachment_event(db, "attachment.deleted", user, a)
         db.delete(a)
     db.flush()
-    add_attachments(db, storage, m.MailAttachment, {"message_id": draft.id}, f"mail/{draft.id}", files)
+    add_attachments(db, storage, m.MailAttachment, {"message_id": draft.id}, f"mail/{draft.id}", files, actor=user)
     db.flush()
     draft.has_attachments = db.scalar(select(func.count()).select_from(m.MailAttachment).where(m.MailAttachment.message_id == draft.id)) > 0
     notices.signal(db, {user.id}, "mail")
@@ -160,8 +164,11 @@ def save_draft(db: Session, storage, user: m.User, draft: m.MailMessage | None, 
 
 
 def delete_draft(db: Session, draft: m.MailMessage):
+    owner = db.get(m.User, draft.sender_id)
     for model in (m.MailRecipient, m.MailAttachment):
         for row in db.scalars(select(model).where(model.message_id == draft.id)):
+            if model is m.MailAttachment:
+                audit.attachment_event(db, "attachment.deleted", owner, row)
             db.delete(row)
     db.delete(draft)
     notices.signal(db, {draft.sender_id}, "mail")
@@ -269,7 +276,10 @@ def attachment_content(db: Session, storage, user: m.User, attachment_id: int):
     msg = db.get(m.MailMessage, attachment.message_id)
     if not msg or (msg.sender_id != user.id and not db.get(m.MailBox, (msg.id, user.id))):
         raise NotFound("Вложение не найдено")
-    return storage.open(attachment.object_key), attachment
+    source = storage.open(attachment.object_key)
+    audit.attachment_event(db, "attachment.downloaded", user, attachment)
+    db.commit()
+    return source, attachment
 
 
 def detail_out(db: Session, storage, box: m.MailBox | None, msg: m.MailMessage) -> dict:
