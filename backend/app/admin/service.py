@@ -37,7 +37,7 @@ def check_period(start: datetime, end: datetime) -> tuple[datetime, datetime]:
 # ---------------- обзор ----------------
 def online_user_ids(db: Session) -> set[int]:
     at = m.now()
-    return set(db.scalars(select(distinct(m.UserSession.user_id)).join(m.User, m.User.id == m.UserSession.user_id).where(
+    return set(db.scalars(select(m.UserSession.user_id).distinct().join(m.User, m.User.id == m.UserSession.user_id).where(
         m.User.status == m.ACTIVE, m.UserSession.revoked_at.is_(None), m.UserSession.expires_at > at,
         m.UserSession.last_seen_at >= at - ONLINE_WINDOW)))
 
