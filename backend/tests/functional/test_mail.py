@@ -347,9 +347,15 @@ def test_new_mail_event_published_to_each_recipient(client, users, monkeypatch):
     from app import realtime
     events = []
     monkeypatch.setattr(realtime, "publish", lambda ch, data: events.append((ch, data)))
-    send(client, users, "ann", ["bob", "eve"], subject="Привет")
-    assert sorted(ch for ch, _ in events) == sorted([f"mail:{users.ids['bob']}", f"mail:{users.ids['eve']}"])
-    assert all(d["event"] == "new_mail" and d["unread"] == 1 and d["subject"] == "Привет" for _, d in events)
+    message = send(client, users, "ann", ["bob", "eve"], subject="Привет")
+    mail_events = [(ch, data) for ch, data in events if ch.startswith("mail:")]
+    assert sorted(ch for ch, _ in mail_events) == sorted([f"mail:{users.ids['bob']}", f"mail:{users.ids['eve']}"])
+    assert all(d["event"] == "new_mail" and d["unread"] == 1 and d["subject"] == "Привет" for _, d in mail_events)
+
+    audit_events = [data["entry"] for ch, data in events if ch == "admin:audit" and data["event"] == "audit"]
+    assert sorted(entry["target"]["id"] for entry in audit_events) == sorted([users.ids["bob"], users.ids["eve"]])
+    assert all(entry["action"] == "mail.sent" and entry["actor"]["id"] == users.ids["ann"]
+               and entry["object"] == {"type": "mail", "id": message["id"]} for entry in audit_events)
 
 
 def test_mail_list_recipients(client, users):

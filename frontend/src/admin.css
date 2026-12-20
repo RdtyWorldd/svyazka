@@ -1,0 +1,67 @@
+/* Раздел «Администрирование»: те же цвета и поверхности, что у остального приложения */
+.admin {
+  min-width: 0;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  overflow: auto;
+  background: var(--surface);
+}
+
+.admin-header {
+  display: flex;
+  align-items: center;
+  min-height: 4.5rem;
+  padding: .9rem 1.5rem;
+  border-bottom: 1px solid var(--line);
+}
+.admin-header h1 { font-size: 1.35rem; letter-spacing: -.01em; }
+
+.admin-tabs { padding: 0 1.5rem 1.5rem; }
+.admin-pane { display: grid; gap: 1rem; padding-top: .25rem; }
+.admin-section { display: grid; gap: .75rem; }
+.admin-section + .admin-section { padding-top: 1rem; border-top: 1px solid var(--line); }
+.admin-section-head { display: flex; align-items: flex-start; justify-content: space-between; gap: .75rem; }
+.admin-section h2 { font-size: 1.05rem; }
+.admin-card-section h3 { margin: 1rem 0 .5rem; font-size: .95rem; }
+.admin-hint { margin: .2rem 0 0; color: var(--secondary); font-size: .8125rem; }
+.admin-card-note { margin: .4rem 0 0; color: var(--secondary); font-size: .8125rem; }
+
+.admin-cards { display: grid; grid-template-columns: repeat(auto-fill, minmax(13rem, 1fr)); gap: .75rem; }
+.admin-cards .ant-card { border-color: var(--line); }
+
+.admin-toolbar { display: flex; flex-wrap: wrap; align-items: center; gap: .6rem; }
+.admin-dates { display: inline-flex; flex-wrap: wrap; align-items: center; gap: .5rem; }
+.admin-dates label { display: inline-flex; align-items: center; gap: .35rem; color: var(--secondary); }
+.admin-dates .ant-input { width: 10.5rem; }
+.admin-search { width: min(100%, 20rem); }
+.admin-filter { min-width: 16rem; }
+.admin-wide { width: 100%; margin: .5rem 0 1rem; }
+.admin-role-select { min-width: 12rem; }
+.admin-link { padding: 0; height: auto; }
+.admin-more { display: flex; justify-content: center; padding: .5rem; }
+.admin-form-row { display: grid; grid-template-columns: 1fr 1fr; gap: 0 .75rem; }
+
+.admin-card { display: grid; gap: .75rem; }
+.admin-sessions { list-style: none; margin: 0; padding: 0; display: grid; gap: .5rem; }
+.admin-sessions li {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: .75rem;
+  padding: .6rem .75rem;
+  border: 1px solid var(--line);
+  border-radius: .6rem;
+  overflow-wrap: anywhere;
+}
+.admin-session-title { display: flex; gap: .6rem; align-items: center; font-weight: 600; }
+.admin-members { margin: 0; padding-left: 1.1rem; display: grid; gap: .25rem; }
+
+
+@media (max-width: 45rem) {
+  .admin { flex: 1; }
+  .admin-header { min-height: 3.8rem; padding: .55rem .9rem; }
+  .admin-tabs { padding: 0 .75rem 1rem; }
+  .admin-form-row { grid-template-columns: 1fr; }
+  .admin-filter { min-width: 100%; }
+}

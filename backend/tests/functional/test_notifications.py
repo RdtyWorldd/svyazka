@@ -127,9 +127,12 @@ def test_personal_broadcast_unavailable(client, users, monkeypatch):
         raise httpx.ConnectError("unavailable")
     monkeypatch.setattr(httpx, "post", unavailable)
     a, b = users.h("ann"), users.h("bob")
-    client.post("/projects", json={"name": "P", "member_ids": [users.ids["bob"]]}, headers=users.h("boss"))
-    assert calls[0][0] == "http://cf/api/broadcast"
-    assert set(calls[0][1]["channels"]) == {f"user:{users.ids['boss']}", f"user:{users.ids['bob']}"}
+    response = client.post("/projects", json={"name": "P", "member_ids": [users.ids["bob"]]}, headers=users.h("boss"))
+    assert response.status_code == 201
+    # Audit publications may precede the personal notification broadcast.
+    broadcasts = [payload for url, payload in calls if url == "http://cf/api/broadcast"]
+    assert len(broadcasts) == 1
+    assert set(broadcasts[0]["channels"]) == {f"user:{users.ids['boss']}", f"user:{users.ids['bob']}"}
     assert not client.get("/notifications", headers=a).json()["counts"]
     assert client.get("/notifications", headers=b).json()["counts"]["system"] == 1
 

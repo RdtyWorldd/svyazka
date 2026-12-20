@@ -3,7 +3,7 @@ from pydantic import BaseModel
 from sqlalchemy.orm import Session
 
 from app import models as m
-from app import realtime
+from app import audit, realtime
 from app.attachments import AttachmentResponse
 from app.chats import service
 from app.db import get_db
@@ -54,7 +54,10 @@ def attachment_content(chat_id: int, attachment_id: int, db: Session = Depends(g
                        me: m.User = Depends(current_user), storage=Depends(get_storage)):
     service.get_chat_for(db, me, chat_id)
     attachment = service.get_chat_attachment(db, chat_id, attachment_id)
-    return AttachmentResponse(storage.open(attachment.object_key), attachment)
+    source = storage.open(attachment.object_key)
+    audit.attachment_event(db, "attachment.downloaded", me, attachment)
+    db.commit()
+    return AttachmentResponse(source, attachment)
 
 
 @router.get("/{chat_id}/token")

@@ -1,6 +1,6 @@
 """Centrifugo: токены подключения/подписки и публикация событий через HTTP API.
 
-Каналы: chat:<id>, discussion:<id>, task:<id>. Сообщения сначала сохраняются в БД,
+Каналы: chat:<id>, discussion:<id>, task:<id>, user:<id>, mail:<id>, admin:audit (лента журнала). Сообщения сначала сохраняются в БД,
 потом публикуются; сбой Centrifugo не ломает запрос (клиент может перечитать историю по REST).
 """
 import logging
@@ -19,8 +19,8 @@ def connection_token(user_id: int) -> str:
     return jwt.encode(claims, settings.centrifugo_secret, algorithm="HS256")
 
 
-def subscription_token(user_id: int, channel: str) -> str:
-    claims = {"sub": str(user_id), "channel": channel, "exp": int(time.time()) + 3600}
+def subscription_token(user_id: int, channel: str, ttl: int = 3600) -> str:
+    claims = {"sub": str(user_id), "channel": channel, "exp": int(time.time()) + ttl}
     return jwt.encode(claims, settings.centrifugo_secret, algorithm="HS256")
 
 

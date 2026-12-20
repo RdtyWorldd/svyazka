@@ -7,6 +7,93 @@ export interface User {
   status: 'active' | 'blocked'
   department: string | null
   position: string | null
+  must_change_password?: boolean
+}
+
+export interface AdminUser extends User {
+  middle_name: string | null
+  created_at: string | null
+  last_login_at: string | null
+  blocked_at: string | null
+  online: boolean
+  must_change_password: boolean
+}
+
+export interface AdminUserCard extends AdminUser {
+  projects_count: number
+  assigned_tasks_count: number
+}
+
+export interface AdminSession {
+  id: number
+  created_at: string
+  last_seen_at: string
+  expires_at: string
+  user_agent: string | null
+  ip: string | null
+  online: boolean
+}
+
+export interface AdminOverview {
+  as_of: string
+  users_total: number
+  users_online: number
+  storage_bytes: number | null
+  online_window_minutes: number
+}
+
+export interface AdminStats {
+  start: string
+  end: string
+  active_users: number
+  active_users_rule: string
+  messages_sent: number
+  mails_sent: number
+  projects_created: number
+  tasks_created: number
+}
+
+export interface AdminPerson {
+  id: number
+  login: string
+  name: string
+  role: User['role']
+  status: User['status']
+}
+
+export interface AdminProject {
+  id: number
+  name: string
+  status: 'active' | 'archived'
+  manager: AdminPerson | null
+  system_manager: boolean
+  members: AdminPerson[]
+  created_at: string | null
+  updated_at: string | null
+}
+
+export interface AuditEntry {
+  id: number
+  created_at: string
+  action: string
+  category: string
+  category_label: string
+  label: string
+  actor: { id: number | null; login: string | null } | null
+  target: { id: number | null; login: string | null } | null
+  object: { type: string; id: number } | null
+  project_id: number | null
+  detail: string | null
+}
+
+export interface AuditPage {
+  items: AuditEntry[]
+  has_more: boolean
+}
+
+export interface AuditCatalog {
+  categories: Record<string, string>
+  actions: { action: string; category: string; category_label: string; label: string }[]
 }
 
 export interface Chat {

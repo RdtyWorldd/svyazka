@@ -33,6 +33,13 @@ class MinioStorage:
     def remove(self, key: str):
         self.client.remove_object(self.bucket, key)
 
+    def usage(self) -> int:
+        """Суммарный объём объектов в бакете (байты)."""
+        try:
+            return sum(obj.size or 0 for obj in self.client.list_objects(self.bucket, recursive=True))
+        except (S3Error, HTTPError) as exc:
+            raise ServiceUnavailable("Хранилище вложений недоступно") from exc
+
     def url(self, key: str) -> str:
         return self.client.presigned_get_object(self.bucket, key, expires=timedelta(hours=1))
 
@@ -61,6 +68,9 @@ class FakeStorage:
 
     def remove(self, key):
         self.files.pop(key, None)
+
+    def usage(self) -> int:
+        return sum(len(data) for data, _ in self.files.values())
 
     def url(self, key: str) -> str:
         return f"http://fake-storage/{key}"

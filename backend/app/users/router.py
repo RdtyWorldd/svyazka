@@ -1,4 +1,4 @@
-from fastapi import APIRouter, Depends
+from fastapi import APIRouter, Depends, Request
 from pydantic import BaseModel
 from sqlalchemy import select
 from sqlalchemy.orm import Session
@@ -7,7 +7,7 @@ from app import models as m
 from app import realtime
 from app.config import settings
 from app.db import get_db
-from app.deps import current_user, require_role
+from app.deps import authenticated, current_user
 from app.users import service
 
 router = APIRouter(tags=["users"])
@@ -18,25 +18,33 @@ class LoginIn(BaseModel):
     password: str
 
 
-class UserIn(BaseModel):
-    login: str
-    password: str
-    role: str = m.EXECUTOR
-    first_name: str
-    last_name: str
-    middle_name: str | None = None
-    department: str | None = None
-    position: str | None = None
+class PasswordChangeIn(BaseModel):
+    current_password: str
+    new_password: str
 
 
 @router.post("/auth/login")
-def login(body: LoginIn, db: Session = Depends(get_db)):
-    return {"access_token": service.login(db, body.login, body.password), "token_type": "bearer"}
+def login(body: LoginIn, request: Request, db: Session = Depends(get_db)):
+    ip = request.client.host if request.client else None
+    token = service.login(db, body.login, body.password, request.headers.get("user-agent"), ip)
+    return {"access_token": token, "token_type": "bearer"}
+
+
+@router.post("/auth/logout", status_code=204)
+def logout(db: Session = Depends(get_db), user: m.User = Depends(authenticated)):
+    service.logout(db, user)
+
+
+@router.post("/auth/change-password")
+def change_password(body: PasswordChangeIn, db: Session = Depends(get_db), user: m.User = Depends(authenticated)):
+    """Доступно и при обязательной смене пароля, когда остальные функции закрыты."""
+    service.change_password(db, user, body.current_password, body.new_password)
+    return service.me_out(user)
 
 
 @router.get("/me")
-def me(user: m.User = Depends(current_user)):
-    return service.user_out(user)
+def me(user: m.User = Depends(authenticated)):
+    return service.me_out(user)
 
 
 @router.get("/realtime/token")
@@ -52,24 +60,3 @@ def list_users(db: Session = Depends(get_db), _: m.User = Depends(current_user))
     """Справочник активных пользователей (для чатов и добавления в проекты)."""
     users = db.scalars(select(m.User).where(m.User.status == m.ACTIVE).order_by(m.User.last_name))
     return [service.user_out(u) for u in users]
-
-
-# ---- администратор ----
-@router.post("/admin/users", status_code=201)
-def create_user(body: UserIn, db: Session = Depends(get_db), _: m.User = Depends(require_role(m.ADMIN))):
-    return service.user_out(service.create_user(db, body.model_dump()))
-
-
-@router.get("/admin/users")
-def list_all_users(db: Session = Depends(get_db), _: m.User = Depends(require_role(m.ADMIN))):
-    return [service.user_out(u) for u in db.scalars(select(m.User).order_by(m.User.id))]
-
-
-@router.post("/admin/users/{user_id}/block")
-def block(user_id: int, db: Session = Depends(get_db), _: m.User = Depends(require_role(m.ADMIN))):
-    return service.user_out(service.block_user(db, user_id))
-
-
-@router.post("/admin/users/{user_id}/unblock")
-def unblock(user_id: int, db: Session = Depends(get_db), _: m.User = Depends(require_role(m.ADMIN))):
-    return service.user_out(service.unblock_user(db, user_id))

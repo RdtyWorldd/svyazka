@@ -4,7 +4,7 @@ from datetime import datetime, timezone
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from app import models as m, notifications as notices
+from app import audit, models as m, notifications as notices
 from app.attachments import add_attachments, attachments_by
 from app.errors import BadRequest, Conflict, Forbidden, NotFound
 from app.projects.service import Access, get_access, project_person_out, require_active, require_manager, require_participant
@@ -72,10 +72,12 @@ def get_attachment(db: Session, task_id: int, kind: str, attachment_id: int):
     return attachment
 
 
-def commit_with_attachments(db: Session, storage, task_id: int, kind: str, model, fk: dict, files):
+def commit_with_attachments(db: Session, storage, task_id: int, kind: str, model, fk: dict, files,
+                            actor: m.User | None = None, project_id: int | None = None):
     uploaded_keys: list[str] = []
     try:
-        add_attachments(db, storage, model, fk, f"tasks/{task_id}/{kind}", files, uploaded_keys=uploaded_keys)
+        add_attachments(db, storage, model, fk, f"tasks/{task_id}/{kind}", files, uploaded_keys=uploaded_keys,
+                        actor=actor, project_id=project_id)
         db.commit()
     except Exception:
         db.rollback()
@@ -112,7 +114,7 @@ def require_editable(t: m.Task):
 
 
 def create_task(db: Session, a: Access, name: str, description: str, user_ids: list[int], *,
-                storage=None, files=()) -> m.Task:
+                storage=None, files=(), actor: m.User | None = None) -> m.Task:
     require_manager(a)               # при manager_id = NULL никто не пройдёт — создание новых задач недоступно
     require_open_project(a)
     if not name.strip():
@@ -122,12 +124,26 @@ def create_task(db: Session, a: Access, name: str, description: str, user_ids: l
     db.add(t)
     db.flush()
     db.add_all(m.TaskAssignee(task_id=t.id, user_id=uid) for uid in ids)
+    audit.record(db, "task.created", actor, object_type="task", object_id=t.id, project_id=t.project_id)
+    log_assignees(db, "task.assignee_added", actor, t, ids)
     notices.task_event(db, t, a.project.manager_id, "Вам назначена задача", ids)
-    commit_with_attachments(db, storage, t.id, "description", m.TaskAttachment, {"task_id": t.id}, files)
+    commit_with_attachments(db, storage, t.id, "description", m.TaskAttachment, {"task_id": t.id}, files,
+                            actor, t.project_id)
     return t
 
 
-def set_assignees(db: Session, t: m.Task, a: Access, user_ids: list[int]):
+def log_assignees(db: Session, action: str, actor: m.User | None, t: m.Task, user_ids):
+    for uid in sorted(user_ids):
+        audit.record(db, action, actor, target=db.get(m.User, uid), object_type="task", object_id=t.id,
+                     project_id=t.project_id)
+
+
+def log_status(db: Session, actor: m.User | None, t: m.Task):
+    audit.record(db, "task.status_changed", actor, object_type="task", object_id=t.id, project_id=t.project_id,
+                 detail=t.status)
+
+
+def set_assignees(db: Session, t: m.Task, a: Access, user_ids: list[int], actor: m.User | None = None):
     require_manager(a)
     require_open_project(a)
     require_editable(t)
@@ -144,6 +160,8 @@ def set_assignees(db: Session, t: m.Task, a: Access, user_ids: list[int]):
     if set(ids) != set(current):
         for row in current.values():
             row.ready_at = None      # состав изменился — подтверждения сбрасываются
+        log_assignees(db, "task.assignee_added", actor, t, set(ids) - current.keys())
+        log_assignees(db, "task.assignee_removed", actor, t, current.keys() - set(ids))
         notices.task_event(db, t, a.project.manager_id, "Вам назначена задача", set(ids) - current.keys())
         notices.task_event(db, t, a.project.manager_id, "Назначение снято", current.keys() - set(ids))
         notices.task_event(db, t, a.project.manager_id, "Изменены исполнители", current.keys() & set(ids))
@@ -163,13 +181,14 @@ def set_ready(db: Session, t: m.Task, a: Access, user: m.User, ready: bool):
     # последнее подтверждение и переход на проверку — в одной транзакции
     if rows and all(r.ready_at for r in rows):
         t.status = m.IN_REVIEW
+        log_status(db, user, t)
     title = "Задача на проверке" if t.status == m.IN_REVIEW else (
         "Готовность подтверждена" if ready else "Подтверждение отозвано")
     notices.task_event(db, t, user.id, f"{user.first_name} {user.last_name} · {title}")
     db.commit()
 
 
-def change_status(db: Session, t: m.Task, a: Access, new_status: str):
+def change_status(db: Session, t: m.Task, a: Access, new_status: str, actor: m.User | None = None):
     require_manager(a)
     require_open_project(a)
     if (t.status, new_status) not in MANAGER_TRANSITIONS:
@@ -178,6 +197,7 @@ def change_status(db: Session, t: m.Task, a: Access, new_status: str):
         for r in assignee_rows(db, t.id):
             r.ready_at = None        # возврат на доработку сбрасывает подтверждения
     t.status = new_status
+    log_status(db, actor, t)
     title = {m.IN_PROGRESS: "Задача в работе", m.PAUSED: "Задача приостановлена", m.ARCHIVED: "Задача в архиве"}
     notices.task_event(db, t, a.project.manager_id, title[new_status])
     db.commit()
@@ -194,8 +214,10 @@ def complete_task(db: Session, storage, t: m.Task, a: Access, user: m.User, text
     db.add(report)
     db.flush()
     t.status = m.COMPLETED
+    log_status(db, user, t)
     notices.task_event(db, t, user.id, "Задача принята")
-    commit_with_attachments(db, storage, t.id, "report", m.TaskReportAttachment, {"report_id": report.id}, files)
+    commit_with_attachments(db, storage, t.id, "report", m.TaskReportAttachment, {"report_id": report.id}, files,
+                            user, t.project_id)
     return report_out(db, storage, report)
 
 
@@ -230,7 +252,8 @@ def add_note(db: Session, storage, t: m.Task, a: Access, user: m.User, text: str
     db.add(n)
     db.flush()
     notices.task_event(db, t, user.id, f"{user.first_name} {user.last_name} · Новое замечание")
-    commit_with_attachments(db, storage, t.id, "notes", m.TaskNoteAttachment, {"note_id": n.id}, files)
+    commit_with_attachments(db, storage, t.id, "notes", m.TaskNoteAttachment, {"note_id": n.id}, files,
+                            user, t.project_id)
     return notes_out(db, storage, t.id, [n])[0]
 
 
@@ -247,7 +270,8 @@ def add_comment(db: Session, storage, user: m.User, note_id: int, text: str, fil
     db.flush()
     n.has_comments = True
     notices.task_event(db, t, user.id, f"{user.first_name} {user.last_name} · Новый комментарий")
-    commit_with_attachments(db, storage, t.id, "comments", m.TaskNoteCommentAttachment, {"comment_id": c.id}, files)
+    commit_with_attachments(db, storage, t.id, "comments", m.TaskNoteCommentAttachment, {"comment_id": c.id}, files,
+                            user, t.project_id)
     return comments_out(db, storage, t.id, [c])[0], t.id
 
 
