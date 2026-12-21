@@ -1,0 +1,33 @@
+.rail .notice-bell.ant-btn { color: #d6e5ec; font-size: 1.25rem; width: 40px; height: 40px; padding: 0; position: relative; }
+.rail .notice-bell.ant-btn:hover { background: #28485d; color: white; }
+.notice-count.ant-badge { color: inherit; flex: none; }
+.notice-count.ant-badge:empty { display: none; }
+.rail .notice-count .anticon { font-size: 1.2rem; }
+.notice-offline { position: absolute; bottom: 6px; right: 6px; width: 8px; height: 8px; background: #ffba54; border-radius: 50%; }
+.notice-state { color: var(--secondary); font-size: .82rem; padding-bottom: 1rem; }
+.notice-toast { cursor: pointer; overflow-wrap: anywhere; }
+.notice-item, .notice-pref { display: flex; align-items: center; justify-content: space-between; gap: .6rem; padding: .8rem .55rem; border-bottom: 1px solid var(--line); }
+.notice-item.unread { background: #e6f5f2; border-radius: .6rem; font-weight: 600; }
+.notice-item > button:first-child { flex: 1; text-align: left; padding: 0; background: none; border: 0; color: var(--text); cursor: pointer; overflow-wrap: anywhere; }
+.notice-item time { display: block; font-size: .78rem; color: var(--secondary); font-weight: 400; margin-top: .3rem; }
+.notice-mute.ant-btn { color: var(--secondary); flex: none; font-size: 1.05rem; }
+.notice-off { position: relative; }
+.notice-off::after { content: ''; position: absolute; width: 120%; top: 50%; left: -10%; border-top: 2px solid currentColor; transform: rotate(-45deg); }
+@media (max-width: 45rem) {
+  .rail .brand-mark { display: none; }
+  .rail .notice-count .anticon { font-size: 1rem; }
+  .rail .rail-account { gap: 0; }
+}
+.conversation-header .conversation-heading { flex: 1; grid-template-columns: minmax(0, 1fr); }
+.conversation-heading > div, .conversation-title > span:first-child {
+  min-width: 0;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  overflow: hidden;
+}
+.directory-header .notice-mute { margin-left: auto; }
+@media (max-width: 45rem) {
+  .conversation-header .notice-mute, .directory-header .notice-mute { min-width: 40px; min-height: 40px; }
+  .directory-header:has(.notice-mute) { gap: .35rem; }
+}
+.notice-description { display: block; margin-top: .25rem; font-size: .85rem; color: var(--secondary); font-weight: 400; }
