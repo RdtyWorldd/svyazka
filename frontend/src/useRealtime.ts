@@ -29,8 +29,14 @@ export async function issueToken(path: string, token: string) {
   }
 }
 
+declare global {
+  interface Window {
+    svyazkaDesktop?: { readonly centrifugoUrl: string }
+  }
+}
+
 export function centrifugoUrl() {
-  return import.meta.env.VITE_CENTRIFUGO_URL ||
+  return window.svyazkaDesktop?.centrifugoUrl || import.meta.env.VITE_CENTRIFUGO_URL ||
     (location.protocol === 'https:' ? 'wss://' : 'ws://') + location.hostname + ':8001/connection/websocket'
 }
 

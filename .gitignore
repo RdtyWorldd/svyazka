@@ -10,3 +10,6 @@ frontend/dist/
 frontend/.env.local
 
 .coverage
+
+desktop/node_modules/
+desktop/release/

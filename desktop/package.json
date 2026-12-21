@@ -1,0 +1,30 @@
+{
+  "name": "svyazka-desktop",
+  "version": "0.1.0",
+  "description": "Кроссплатформенный клиент Связки",
+  "author": "Svyazka team",
+  "private": true,
+  "main": "main.cjs",
+  "scripts": {
+    "build:frontend": "npm --prefix ../frontend run build",
+    "prestart": "npm run build:frontend",
+    "start": "electron .",
+    "test": "node --test test/*.test.cjs",
+    "dist": "npm run build:frontend && electron-builder",
+    "dist:dir": "npm run build:frontend && electron-builder --dir"
+  },
+  "devDependencies": {
+    "electron": "45.8.2",
+    "electron-builder": "26.18.0"
+  },
+  "build": {
+    "appId": "ru.svyazka.desktop",
+    "productName": "Svyazka",
+    "directories": { "output": "release" },
+    "files": ["main.cjs", "preload.cjs", "server.cjs", "config.cjs", "package.json"],
+    "extraResources": [{ "from": "../frontend/dist", "to": "frontend" }],
+    "win": { "target": "nsis" },
+    "mac": { "target": "dmg", "category": "public.app-category.productivity" },
+    "linux": { "target": "AppImage", "category": "Network" }
+  }
+}
